@@ -2267,3 +2267,4 @@ re-enrolar con frases cortas.
 
 - Desplegado 28-nov: relay **v11** (`registry.fly.io/traductor-t2c:deployment-01M8GKBSH0PWW2AJG4BCPCTY3N`). Prueba en vivo: carne asada en tienda, chiller en trabajo, grosería suavizada en trabajo y literal en casa; app con selector instalada.
 - Prueba 28-nov (5 min, Trabajo): 28 frases, mediana 1.0 s; Abraham: "no noté tanta latencia" -> se queda la opción A. Perfil OK en vivo (groserías suavizadas, chiller, CRAC/CRAH, Claude). Nuevos: E027 refranes, E028.
+- A/B TTS 28-nov (`tools/tts_model_ab.py`, n=24): Flash v2.5 primer audio 223 ms (p90 239) vs v4 Turbo 238 ms (p90 297); v4 Turbo NO compensa latencia; sí trae etiquetas de audio ([angry], [laughs]...) a ~220-270 ms. Pendiente: Abraham compara de oído (WAVs en tools/logs/tts_ab_v4).
