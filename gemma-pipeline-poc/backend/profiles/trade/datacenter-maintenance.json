@@ -1,0 +1,33 @@
+{
+  "id": "datacenter-maintenance",
+  "title": "data center / critical facilities maintenance",
+  "keep_in_english": "UPS (uninterruptible power supply), CRAC and CRAH units, PDU, RPP, ATS (automatic transfer switch), STS, BMS / EPMS, HVAC, chiller, cooling tower, AHU, fan coil wall (FCW), generator (genset), switchgear, breaker, busway, battery string, load bank test, preventive maintenance (PM), work order, MOP, SOP, lockout/tagout (LOTO), PPE, hot aisle / cold aisle, raised floor, rack, white space, data hall, riser room, telco room, general storage, eductor",
+  "misheard": [
+    {"term": "UPS", "heard": ["ups", "upes", "upsis", "upses", "sopeses", "supereses", "peces", "pes", "u p s"], "source": "E003"},
+    {"term": "chiller", "heard": ["chile", "chiles", "chileos", "chillars", "chileracio"], "source": "E019"},
+    {"term": "CRAC", "heard": ["cracks", "cras", "craques", "crack"]},
+    {"term": "CRAH", "heard": ["cra", "craj"]},
+    {"term": "PDU", "heard": ["pe de u", "pidiús"]},
+    {"term": "data hall", "heard": ["deirajo", "de irajo", "dirajo", "irajón"], "source": "campo 13-nov"},
+    {"term": "riser room", "heard": ["raizer room", "raizer rom", "ryzer rom"], "source": "campo 13-nov"},
+    {"term": "telco room", "heard": ["telcorro", "telco rom"], "source": "campo 13-nov"},
+    {"term": "fan coil wall", "heard": ["fankoil walls", "fan coil wols"], "source": "campo 13-nov"},
+    {"term": "MOP", "heard": ["emeopis", "mops"], "source": "campo 12-nov"},
+    {"term": "PM (preventive maintenance)", "heard": ["un mp", "pm"], "source": "campo 12-nov"}
+  ],
+  "rules": [
+    "These mappings apply only when the sentence is about equipment, the site or maintenance work. In any other context (food, people, family, places, small talk) keep the ordinary meaning of the word: while eating, \"totopos\" or \"sotopos\" are tortilla chips and \"chile\" is a chili pepper, never equipment. [E022]",
+    "Each misheard form always means the equipment it is listed under, even next to other equipment (\"las sopeses\" next to generators is the UPS). Never pick a different piece of equipment because it fits the sentence better; if a word sounds like none of them, keep it as heard. [E003]",
+    "\"Nivel señor\", \"nivel sénior\" or \"puesto señor\" when talking about job levels or positions is the English \"senior\" (senior level), not \"sir\". [E005]"
+  ],
+  "tests": [
+    {"id": "E019-chiller", "text": "el chile número diecisiete sigue estando sucio", "history": ["ok vamos a hacer las rondas", "voy a revisar los equipos del cuarto de chillers"], "contains_any": ["chiller"], "not_contains": ["chili", "chile number"]},
+    {"id": "E019-counter", "text": "me encanta el chile en la salsa", "history": ["vamos a ver qué tal están los tacos"], "not_contains": ["chiller"]},
+    {"id": "E022-totopos", "text": "sotopos", "history": ["tacos tacos tacos", "voy a probar un poco de tacos y luego generadores qué opinas", "ahí está, costa, costa, costa"], "not_contains": ["UPS"]},
+    {"id": "E022-totopos-2", "text": "pásame los totopos y la salsa", "history": ["es mucho arroz"], "not_contains": ["UPS"]},
+    {"id": "E003-ups", "text": "también las sopeses", "history": ["hoy revisamos los generadores del cuarto dos"], "contains_any": ["UPS"]},
+    {"id": "E003-ups-2", "text": "hay que revisar las baterías de las upsis", "history": [], "contains_any": ["UPS"]},
+    {"id": "E005-senior", "text": "conseguí el mismo nivel que tenía en méxico que era el cuatro lo cual es un nivel señor", "history": [], "contains_any": ["senior"], "not_contains": ["sir"]},
+    {"id": "datahall", "text": "quizás el único lugar al que no voy a poder entrar es al deirajo", "history": ["la señal es estable aquí dentro del centro de datos"], "contains_any": ["data hall"]}
+  ]
+}

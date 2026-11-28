@@ -77,6 +77,12 @@ class ServerVoiceTranslator(
         }
     }
 
+    /**
+     * Where the user is (2026-11-28 profiles): "work", "store" or "home". The relay builds Haiku's instructions
+     * from the user / trade / place layers in backend/profiles/; user and trade default to the deployed profile.
+     */
+    @Volatile var place: String = "work"
+
     /** Last request to the server (speak or warm-up), for [prewarmIfIdle]. */
     @Volatile private var lastRequestNs: Long = 0L
 
@@ -97,6 +103,9 @@ class ServerVoiceTranslator(
         }
     }
 
+    /** Reads the current place at request time (set by the ViewModel; survives router restarts). */
+    @Volatile var placeProvider: (() -> String)? = null
+
     override suspend fun translate(spanish: String, onToken: suspend (String) -> Unit): Pair<String, Long> =
         withContext(Dispatchers.IO) {
             val t0 = System.nanoTime()
@@ -105,6 +114,7 @@ class ServerVoiceTranslator(
                 .put("text", spanish)
                 .put("history", JSONArray(synchronized(history) { history.toList() }))
                 .put("verified", kotlin.coroutines.coroutineContext[com.travel2chicago.gemmapipeline.gate.SpeakerVerified] != null)
+                .put("profile", JSONObject().put("place", placeProvider?.invoke() ?: place))
                 .toString().toByteArray(Charsets.UTF_8)
             val conn = (URL("$baseUrl/speak").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"

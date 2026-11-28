@@ -12,7 +12,27 @@
 // Env: ANTHROPIC_API_KEY, ELEVENLABS_API_KEY, APP_TOKEN, VOICE_ID (default Eric),
 //      TTS_MODEL (default eleven_flash_v2_5), PORT (default 8080).
 import Anthropic from "npm:@anthropic-ai/sdk@0.131.0";
-import { SYSTEM, SYSTEM_VERIFIED } from "../shared/interpreter_prompt.ts";
+import { availableLayers, buildSystem, DEFAULT_PROFILE, type Profile } from "../shared/interpreter_prompt.ts";
+
+// Profiles (2026-11-28): the app sends the place it is in (work / store / home); user and trade default to the
+// deployed profile. Each combo's prompt is built once and cached; recently used combos are kept warm.
+const LAYERS = { user: availableLayers("user"), trade: availableLayers("trade"), place: availableLayers("place") };
+const systems = new Map<string, string>();
+const recentCombos = new Map<string, number>(); // "user/trade/place" -> last use (ms)
+
+function resolveProfile(raw: unknown): Profile {
+  const p = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const pick = (k: keyof Profile) =>
+    typeof p[k] === "string" && LAYERS[k].includes(p[k] as string) ? p[k] as string : DEFAULT_PROFILE[k];
+  return { user: pick("user"), trade: pick("trade"), place: pick("place") };
+}
+
+function systemFor(p: Profile, verified: boolean): string {
+  const k = `${p.user}/${p.trade}/${p.place}/${verified ? "v" : "p"}`;
+  let s = systems.get(k);
+  if (!s) systems.set(k, s = buildSystem(p, verified));
+  return s;
+}
 import { hedged, SayFilter, takeClause } from "./say.ts";
 
 const MODEL = "claude-haiku-5-5";
@@ -103,9 +123,19 @@ function startTts(text: string, previous: string): Promise<Response> {
   });
 }
 
-async function speak(text: string, history: string[], verified: boolean, out: WritableStreamDefaultWriter<Uint8Array>) {
+async function speak(
+  text: string,
+  history: string[],
+  verified: boolean,
+  profile: Profile,
+  out: WritableStreamDefaultWriter<Uint8Array>,
+) {
   const t0 = performance.now();
-  const stats: Record<string, number | string> = { verified: verified ? 1 : 0 };
+  const stats: Record<string, number | string> = {
+    verified: verified ? 1 : 0,
+    profile: `${profile.user}/${profile.trade}/${profile.place}`,
+  };
+  const system = systemFor(profile, verified);
   const debugPcm: Uint8Array[] = [];
   const prev = history.length ? history.map((h) => `- ${h}`).join("\n") : "(none)";
   const pending: { clause: string; tts: Promise<Response> }[] = [];
@@ -165,8 +195,8 @@ async function speak(text: string, history: string[], verified: boolean, out: Wr
         max_tokens: 300,
         thinking: { type: "disabled" },
         output_config: { effort: "low" },
-        // verified = the app's speaker gate confirmed Abraham's voice (see interpreter_prompt.ts).
-        system: [{ type: "text", text: verified ? SYSTEM_VERIFIED : SYSTEM, cache_control: { type: "ephemeral" } }],
+        // verified = the app's speaker gate confirmed the user's voice (see interpreter_prompt.ts).
+        system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content: `Previous utterances:\n${prev}\n\nCurrent utterance:\n${text}` }],
       });
       stream.on("error", () => {}); // an aborted loser must not surface as an unhandled rejection
@@ -223,8 +253,15 @@ async function speak(text: string, history: string[], verified: boolean, out: Wr
 let lastWarm = 0;
 async function warm(): Promise<number> {
   const t0 = performance.now();
+  // The default profile plus every combo used in the last 30 min, both prompt variants.
+  const combos = new Set([`${DEFAULT_PROFILE.user}/${DEFAULT_PROFILE.trade}/${DEFAULT_PROFILE.place}`]);
+  for (const [k, at] of recentCombos) if (Date.now() - at < 30 * 60_000) combos.add(k);
+  const prompts = [...combos].flatMap((k) => {
+    const [user, trade, place] = k.split("/");
+    return [systemFor({ user, trade, place }, false), systemFor({ user, trade, place }, true)];
+  });
   await Promise.allSettled([
-    ...[SYSTEM, SYSTEM_VERIFIED].map((system) =>
+    ...prompts.map((system) =>
       anthropic.messages.create({
         model: MODEL, max_tokens: 1, thinking: { type: "disabled" }, output_config: { effort: "low" },
         system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
@@ -254,7 +291,7 @@ Deno.serve({ port: Number(Deno.env.get("PORT") ?? 8080), hostname: "0.0.0.0" }, 
   }
   if (req.method !== "POST" || url.pathname !== "/speak") return new Response("not found", { status: 404 });
   if (!sameToken(req.headers.get("x-app-token") ?? "", APP_TOKEN)) return new Response("unauthorized", { status: 401 });
-  let body: { text?: unknown; history?: unknown; verified?: unknown };
+  let body: { text?: unknown; history?: unknown; verified?: unknown; profile?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -269,7 +306,9 @@ Deno.serve({ port: Number(Deno.env.get("PORT") ?? 8080), hostname: "0.0.0.0" }, 
   const out = writable.getWriter();
   (async () => {
     try {
-      if (text) await speak(text, history, body.verified === true, out);
+      const profile = resolveProfile(body.profile);
+      recentCombos.set(`${profile.user}/${profile.trade}/${profile.place}`, Date.now());
+      if (text) await speak(text, history, body.verified === true, profile, out);
       else await out.write(frame(3, enc.encode("{}")));
     } catch (e) {
       console.error("speak failed", e instanceof Error ? e.message : e);

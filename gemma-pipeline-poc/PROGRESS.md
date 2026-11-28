@@ -2252,3 +2252,16 @@ re-enrolar con frases cortas.
 - Verificar los vigilantes en uso real (`events.tsv`: speaker_wake, playback_stall, tts_reset; `app.log`).
 - Perfil de oficio y usuario (primero: totopos/UPS por contexto, chiller, bocina, nombres) con su bench.
 
+## Perfil v1: usuario / oficio / lugar (28-nov)
+
+- Instrucciones de Haiku armadas desde `backend/profiles/` (base + usuario + oficio + lugar); cada capa con sus
+  pruebas. `tools/profile_bench.py`: 114/114; r31, r29 y filtro de inglés sin regresión. Corrige E019 (chiller),
+  E020 (bocina), E021 (Claude), E022 (totopos no son UPS), E023 (groserías por lugar), E004 (asada en tienda), E005.
+- Perfil de usuario privado (`profiles/user/*` fuera de git salvo `example.json`); se despliega desde la carpeta local.
+- La app manda el lugar (selector Trabajo / Tienda / Casa); el relay arma y cachea cada combinación.
+- Costo: +621 tokens en caché, +42 ms mediana al primer texto (449 -> 491 ms, n=40). Decisión de Abraham: adoptar
+  así y recortar por lugar sólo si se nota en campo.
+- **Cómo regresar:** `git checkout pre-perfil-2026-11-28` (app) y
+  `flyctl deploy --app traductor-t2c --image registry.fly.io/traductor-t2c:deployment-01M75XDEQCZJ0VWFEX6RAF5RDX`
+  (relay v10). El relay nuevo acepta apps sin perfil (usa trabajo por defecto).
+

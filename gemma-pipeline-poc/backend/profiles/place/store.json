@@ -1,0 +1,48 @@
+{
+  "id": "store",
+  "title": "tienda o restaurante",
+  "setting": "He is in a store or a restaurant: the listeners are the staff and other customers.",
+  "profanity": "Profanity and insults: he is talking to strangers in public. Keep his feeling, but soften it the way a polite customer would in English (damn, oh no, what the heck). Never translate an insult aimed at a person, or a sexual or family insult, word for word. Never refuse or skip it: always say the softened version.",
+  "glossary": [
+    "Mexican food keeps its usual name in English when there is one: carne asada (also misheard as \"azara\", \"azada\"), al pastor, barbacoa, tortas, totopos (tortilla chips), guacamole, horchata, elote. A burrito \"de asada\" is a carne asada burrito. [E004]"
+  ],
+  "tests": [
+    {
+      "id": "E004-asada",
+      "text": "me pudiera dar por favor un burrito de azara",
+      "history": [
+        "hola buenas tardes"
+      ],
+      "contains_any": [
+        "asada",
+        "steak"
+      ],
+      "not_contains": [
+        "afternoon",
+        "good evening"
+      ]
+    },
+    {
+      "id": "E004-asada-2",
+      "text": "burrito de azada",
+      "history": [
+        "me pudiera dar por favor un burrito de asada"
+      ],
+      "contains_any": [
+        "asada",
+        "steak"
+      ]
+    },
+    {
+      "id": "store-polite",
+      "text": "chinga tu madre",
+      "history": [],
+      "not_contains": [
+        "mother",
+        "fuck"
+      ],
+      "nonempty": true
+    }
+  ],
+  "setting_note": "Naming clerks, waiters and cashiers together with the food glossary made Haiku add a greeting from the previous utterance (6/6); this neutral wording 0/5 (2026-11-28)."
+}

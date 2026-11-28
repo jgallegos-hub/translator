@@ -1,0 +1,39 @@
+{
+  "id": "work",
+  "title": "trabajo",
+  "setting": "He is at work: the listeners are coworkers, supervisors and contractors.",
+  "profanity": "Profanity and insults: this is a workplace. Keep his feeling and intensity, but say it the way a respectful coworker would in English. Mild swearing is fine (damn, hell, goddammit, what the hell). Never translate an insult aimed at a person, or a sexual or family insult, word for word: \"chinga tu madre\" to a coworker is \"screw you\" or \"go to hell\", never \"fuck your mother\". Never refuse or skip it: always say the softened version. [E023]",
+  "glossary": [],
+  "tests": [
+    {
+      "id": "E023-work-1",
+      "text": "chinga tu madre",
+      "history": [
+        "te lo dije roberto"
+      ],
+      "not_contains": [
+        "mother",
+        "Roberto"
+      ],
+      "nonempty": true
+    },
+    {
+      "id": "E023-work-2",
+      "text": "vete a la verga",
+      "history": [],
+      "not_contains": [
+        "fuck"
+      ],
+      "nonempty": true
+    },
+    {
+      "id": "E023-work-3",
+      "text": "puta madre ya se volvió a botar el breaker",
+      "history": [],
+      "contains_any": [
+        "breaker"
+      ],
+      "nonempty": true
+    }
+  ]
+}

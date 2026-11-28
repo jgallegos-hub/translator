@@ -43,6 +43,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val TAG = "GemmaPipelineVM"
 private const val TRANSLATION_HISTORY_CAP = 50
 private const val PREF_CHUNK_DUMP = "chunk_dump"
+private const val PREF_PLACE = "place"
+/** Profile place layers on the relay (backend/profiles/place). */
+val PLACES = listOf("work", "store", "home")
 
 data class GemmaPipelineUiState(
     // Devices + permissions
@@ -105,6 +108,8 @@ data class GemmaPipelineUiState(
     /** Mirrors [AstConfig.echoTextFilterEnabled]. Restarts the AST router on flip. */
     val echoTextFilterEnabled: Boolean = true,
     /** Mirrors [AstConfig.translationEngine] (cascade A/B selector). */
+    /** Where the user is: "work", "store" or "home" (profile place layer). */
+    val place: String = "work",
     val translationEngine: com.travel2chicago.gemmapipeline.ast.TranslationEngine =
         AstConfig().translationEngine,
     /** Loading / error status of the cascade components (Moonshine, ML Kit). */
@@ -327,11 +332,13 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
         checkModelFileExists()
         // Screen on/off -> player (E013: no near-silent stream with the screen off) and the session record.
         registerScreenReceiver()
+        // (place) the server translator reads the current place at each request; see setPlace().
         // Player watchdogs and keep-awake tones -> session record (events.tsv).
         ttsPlayer.onEvent = { kind, detail -> chunkDump?.event(kind, detail) }
         // Speaker gate (shadow): on whenever the CAM++ model is on the phone, so a process restart keeps it.
         viewModelScope.launch(Dispatchers.IO) { ensureSpeakerShadow() }
         if (diagPrefs().getBoolean(PREF_CHUNK_DUMP, false)) openChunkDump(true)
+        diagPrefs().getString(PREF_PLACE, null)?.takeIf { it in PLACES }?.let { p -> _state.update { it.copy(place = p) } }
 
         viewModelScope.launch(Dispatchers.Default) {
             bus.events.collect { event -> handleEvent(event) }
@@ -1276,6 +1283,16 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
         androidx.core.content.ContextCompat.registerReceiver(app, screenReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
+    /** Place layer of the profile (work / store / home): remembered, sent to the server with each phrase. */
+    fun setPlace(place: String) {
+        if (place !in PLACES) return
+        diagPrefs().edit().putString(PREF_PLACE, place).apply()
+        serverVoice?.place = place
+        _state.update { it.copy(place = place) }
+        chunkDump?.event("place", place)
+        log("Place -> $place")
+    }
+
     /** "✗ esa no" (field use): marks the last spoken translation as wrong in the session record. */
     fun flagLastTranslation() {
         val d = chunkDump
@@ -1358,6 +1375,8 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
                     ))
                 })
             }
+            // Profile place: read at each request, so a change applies to the next phrase.
+            serverVoice?.placeProvider = { _state.value.place }
             if (mode == com.travel2chicago.gemmapipeline.ast.TranslationEngine.CASCADE_ONLINE && onlineTranslator == null) {
                 onlineTranslator = com.travel2chicago.gemmapipeline.mt.OnlineTranslator.fromConfigFile()
             }

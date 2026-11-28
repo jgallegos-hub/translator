@@ -1,0 +1,15 @@
+{
+  "id": "example",
+  "name": "the speaker",
+  "about": "a Spanish speaker from Mexico living and working in the Chicago area",
+  "names": [
+    {"name": "Claude", "note": "the AI assistant he works with", "heard": ["cloud", "clod", "clauter"]}
+  ],
+  "city": "Chicago",
+  "places": "Navy Pier, Millennium Park, The Bean (Cloud Gate), Willis Tower, Skydeck, Magnificent Mile, Michigan Avenue, Wrigley Field, Wrigleyville, Lincoln Park, Pilsen, Little Village, Chinatown, Hyde Park, Lake Shore Drive, Lake Michigan, the Loop, the L (CTA), Blue Line, Red Line, O'Hare, Midway, Union Station, Art Institute, Field Museum, Shedd Aquarium, Adler Planetarium, Museum Campus, Soldier Field, Roosevelt Road, State Street, Wacker Drive, Riverwalk, Garrett Popcorn, Portillo's, Lou Malnati's, Giordano's, deep dish, Chicago-style hot dog, Italian beef, Cubs, White Sox, Bulls, Bears",
+  "place_examples": "\"lu malnatis\" -> Lou Malnati's, \"yordanos\" -> Giordano's, \"neybi pir\" -> Navy Pier",
+  "tests": [
+    {"id": "E021-claude", "text": "parece que ya terminó cloud", "history": ["estoy esperando una autorización para borrar unos archivos"], "contains_any": ["Claude"]},
+    {"id": "E002-malnati", "text": "tenemos que probar la pizza de la oma unatis", "history": ["mañana vamos a neybit pie con la familia", "si no llueve.", "cuántos hay en el boleto para el skydec"], "contains_any": ["Malnati"], "not_contains": ["Giordano"]}
+  ]
+}

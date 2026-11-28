@@ -46,8 +46,11 @@ PHRASES = [
 
 
 def system_prompt() -> str:
-    src = PROMPT_FILE.read_text(encoding="utf-8")
-    return src.split("export const SYSTEM = `", 1)[1].split("`;", 1)[0].replace("\\\r\n", "").replace("\\\n", "")
+    """The relay's plain (not speaker-verified) prompt for the default profile, built by Deno exactly as deployed
+    (since 2026-11-28 the prompt is assembled from backend/profiles/, so it can no longer be read off the file)."""
+    import subprocess
+    code = f'import {{ SYSTEM }} from "{PROMPT_FILE.resolve().as_uri()}"; await Deno.stdout.write(new TextEncoder().encode(SYSTEM));'
+    return subprocess.run(["deno", "eval", code], capture_output=True, check=True).stdout.decode("utf-8")
 
 
 def run(client, model, thinking, system, text):

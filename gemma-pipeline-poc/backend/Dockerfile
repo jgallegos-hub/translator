@@ -2,6 +2,8 @@
 FROM denoland/deno:2.9.7
 WORKDIR /app
 COPY shared ./shared
+# Profile layers (user files are gitignored but deployed from the local folder).
+COPY profiles ./profiles
 COPY relay ./relay
 # Pre-fetch npm deps at build time so the first request doesn't download them.
 RUN deno cache relay/main.ts

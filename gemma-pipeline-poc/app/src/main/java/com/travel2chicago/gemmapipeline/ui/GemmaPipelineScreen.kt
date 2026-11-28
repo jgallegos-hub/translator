@@ -66,6 +66,18 @@ fun GemmaPipelineScreen(
             .statusBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Profile place (2026-11-28): who listens and how to translate profanity depend on where he is.
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("work" to "Trabajo", "store" to "Tienda", "home" to "Casa").forEach { (id, label) ->
+                    if (state.place == id) {
+                        Button(onClick = { viewModel.setPlace(id) }, modifier = Modifier.weight(1f)) { Text(label) }
+                    } else {
+                        OutlinedButton(onClick = { viewModel.setPlace(id) }, modifier = Modifier.weight(1f)) { Text(label) }
+                    }
+                }
+            }
+        }
         // Field use (2026-11-11): while translating, the "wrong" mark and Stop sit at the very top, so they stay
         // reachable in split screen. The mark goes to the session record (events.tsv) for the review.
         if (state.pipelineRunning) {

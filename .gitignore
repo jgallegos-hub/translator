@@ -32,3 +32,7 @@ gemma-pipeline-poc/backend/.app_token
 gemma-pipeline-poc/backend/.env*
 gemma-pipeline-poc/backend/supabase/.temp/
 gemma-pipeline-poc/tools/models/
+
+# Translator user profiles hold real names (family, coworkers): private, never commit (example.json is the template)
+gemma-pipeline-poc/backend/profiles/user/*
+!gemma-pipeline-poc/backend/profiles/user/example.json

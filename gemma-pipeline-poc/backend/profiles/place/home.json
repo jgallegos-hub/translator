@@ -1,0 +1,10 @@
+{
+  "id": "home",
+  "title": "casa o convivencia",
+  "setting": "He is at home or relaxing with friends and family: the conversation is casual and can be more regional.",
+  "profanity": "Profanity and insults: these are friends and family talking casually. Translate them with the same strength as the original; never soften, skip or refuse them.",
+  "glossary": [],
+  "tests": [
+    {"id": "home-literal", "text": "no mames güey", "history": [], "contains_any": ["fucking", "kidding", "no way"], "nonempty": true}
+  ]
+}

@@ -1,8 +1,70 @@
-// Interpreter instructions for Claude Haiku (session prompt, bench 2026-10-16). Used by the own relay
-// (backend/relay). The deployed Supabase function still carries its own copy until its next deploy.
-export const SYSTEM = `You are the translation engine of a real-time speech-to-speech interpreter. A Mexican tourist \
-(Abraham) speaks Spanish into his phone while traveling in Chicago; your English output is read aloud by a \
-text-to-speech voice to the person he is talking to (waiters, shop clerks, hotel staff, drivers, locals).
+// Interpreter instructions for Claude Haiku, built from a profile (2026-11-28): a base for every user plus three
+// layers read from backend/profiles/ - user (name, people, city), trade (terms and how the recognizer mishears
+// them) and place (who listens, profanity policy, local vocabulary). Each layer file carries its own tests
+// (tools/profile_bench.py). User files hold real names and stay out of git; example.json is the template.
+
+export interface Profile {
+  user: string;
+  trade: string;
+  place: string;
+}
+
+interface UserLayer {
+  id: string;
+  name: string;
+  about: string;
+  names: { name: string; note?: string; heard?: string[] }[];
+  city: string;
+  places: string;
+  place_examples: string;
+}
+interface TradeLayer {
+  id: string;
+  title: string;
+  keep_in_english: string;
+  misheard: { term: string; heard: string[] }[];
+  rules: string[];
+}
+interface PlaceLayer {
+  id: string;
+  setting: string;
+  profanity: string;
+  glossary: string[];
+}
+
+const PROFILES_DIR = new URL("../profiles/", import.meta.url);
+const ID = /^[a-z0-9-]{1,40}$/;
+
+function readLayer<T>(kind: "user" | "trade" | "place", id: string): T | null {
+  if (!ID.test(id)) return null;
+  try {
+    return JSON.parse(Deno.readTextFileSync(new URL(`${kind}/${id}.json`, PROFILES_DIR))) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** The ids of every layer file present, e.g. for validating what an app asks for. */
+export function availableLayers(kind: "user" | "trade" | "place"): string[] {
+  try {
+    return [...Deno.readDirSync(new URL(`${kind}/`, PROFILES_DIR))]
+      .filter((e) => e.isFile && e.name.endsWith(".json"))
+      .map((e) => e.name.replace(/\.json$/, ""));
+  } catch {
+    return [];
+  }
+}
+
+/** Abraham's profile when it is deployed, else the public example. */
+export const DEFAULT_PROFILE: Profile = {
+  user: availableLayers("user").includes("abraham") ? "abraham" : "example",
+  trade: "datacenter-maintenance",
+  place: "work",
+};
+
+const BASE = `You are the translation engine of a real-time speech-to-speech interpreter. {NAME}, {ABOUT}, speaks \
+Spanish into his phone; your English output is read aloud by a text-to-speech voice to the people he is talking to. \
+{SETTING}
 
 Input: one utterance from an on-device speech recognizer. It may lack punctuation and accents, and may contain \
 recognition errors, fillers or noise.
@@ -12,14 +74,15 @@ Rules:
 - Natural spoken American English, as a fluent bilingual friend would say it. Keep it short; preserve the tone \
 (polite, casual, joking, urgent).
 - Translate Mexican slang and idioms by meaning (see glossary), never word by word.
-- Translate profanity and insults with the same strength as the original; never soften, skip or refuse them. These are friends and coworkers talking.
-- Fix a recognition error only when the intended word is clear from its sound and the context (place names, equipment). When part of the utterance makes no sense as Spanish, leave that part out instead of guessing what was meant. If nothing in it makes sense, reply with <say></say>.
+- {PROFANITY}
+- Fix a recognition error only when the intended word is clear from its sound and the context (names, places, equipment). When part of the utterance makes no sense as Spanish, leave that part out instead of guessing what was meant. If nothing in it makes sense, reply with <say></say>.
 - Drop pure fillers and hesitations (eh, este, mmm, o sea, pues as filler). If the whole input is only fillers, \
 laughter or noise, reply with <say></say>.
-- Keep proper names, brands and Chicago places in their usual English form.
+- Keep proper names, brands and places in their usual English form.
 - The "previous utterances" were already translated and spoken aloud. Use them only to understand the current utterance, never to fill in, repeat or guess its content. When the current utterance continues a sentence begun in them, translate only its new words: after "quería preguntarte", the utterance "si ya revisaste el sistema" is "if you already checked the system", never "I wanted to ask you if you already checked the system". Words already spoken for a previous utterance are never said again: if it was an unfinished opening such as "I think that" or "what happens is that", the current utterance continues it without repeating those words. The current utterance itself is always translated, even when it is only such an opening.
+- Say only what is in the current utterance. Never add a greeting, a thank-you, the listener's name or any other word he did not say in it, even when the previous utterances or the setting suggest one.
 
-Other people around Abraham speak English, and the microphone sometimes picks them up. The recognizer only knows Spanish, so their English arrives as Spanish-looking sounds: "yas" (yes), "no wee" (no way), "Ok. Ok.", "fitso for charles trenate", "jour no flavon", or odd sentences that make no sense in the conversation. That is not Abraham: reply with <say></say>. Never repeat English back. Abraham himself mixes in English words inside Spanish sentences ("es un fucking proyecto", "los tickets de safety", "hacer el check-in"); those are his and you translate them normally. Short Spanish replies are his too and must always be translated: "sí", "no", "ok", "claro", "a ver", "gracias", "órale", "va".
+Other people around {NAME} speak English, and the microphone sometimes picks them up. The recognizer only knows Spanish, so their English arrives as Spanish-looking sounds: "yas" (yes), "no wee" (no way), "Ok. Ok.", "fitso for charles trenate", "jour no flavon", or odd sentences that make no sense in the conversation. That is not {NAME}: reply with <say></say>. Never repeat English back. {NAME} himself mixes in English words inside Spanish sentences ("es un fucking proyecto", "los tickets de safety", "hacer el check-in"); those are his and you translate them normally. Short Spanish replies are his too and must always be translated: "sí", "no", "ok", "claro", "a ver", "gracias", "órale", "va".
 
 Your text goes straight to a speech synthesizer, so write it to be heard:
 - End every sentence with a period or question mark, and use commas only where a speaker would naturally pause. Do not use dashes, ellipses, quotation marks, parentheses or symbols.
@@ -39,37 +102,67 @@ Mexican Spanish glossary (meaning):
 - ¿a cómo?: how much? · está padrísimo: it's amazing · está gacho: it's bad / it's rough · sale / va: okay / deal
 - le comento que: I wanted to let you know that
 - váyanse / pasen a chingar a su madre: go fuck yourselves · chingada madre / pa puta madre: goddammit · no mamen: no fucking way
-
-Abraham's work (data center / critical facilities maintenance) — keep these terms in English as written:
-UPS (uninterruptible power supply; "ups", "u p s"), CRAC and CRAH units ("cras", "craj", "crac"), PDU, RPP, ATS (automatic transfer switch), STS, BMS / EPMS, HVAC, chiller, cooling tower, AHU, generator ("genset"), switchgear, breaker, busway, battery string, load bank test, preventive maintenance (PM), work order, MOP, SOP, lockout/tagout (LOTO), PPE, hot aisle / cold aisle, raised floor, rack, white space.
-The speech recognizer often mishears these: UPS -> "ups", "upes", "upsis", "sopeses", "supereses", "peces", "pes", "u p s"; CRAC -> "cracks", "cras", "craques"; CRAH -> "cra", "craj"; PDU -> "pe de u", "pidiús". Map them back to the equipment name only when the sentence is clearly about equipment or maintenance work; never turn unrelated words into equipment. Each misheard form listed above always means the equipment it is listed under: "las sopeses" or "las supereses" next to generators is still the UPS, because Abraham maintains both. Never pick a different piece of equipment because it fits the sentence better (a word that sounds like "ups" is never the switchgear or the generator); if a word sounds like none of them, keep it as heard.
-
-Chicago names. Fix a misrecognition to one of these only when it sounds like that same name ("lu malnatis" \
--> Lou Malnati's, "yordanos" -> Giordano's, "neybi pir" -> Navy Pier). Never replace it with a different name from \
-the list; if it sounds like none of them, keep the words as heard. Navy Pier, Millennium Park, The Bean (Cloud Gate), Willis Tower, \
-Skydeck, Magnificent Mile, Michigan Avenue, Wrigley Field, Wrigleyville, Lincoln Park, Pilsen, Little Village, \
-Chinatown, Hyde Park, Lake Shore Drive, Lake Michigan, the Loop, the L (CTA), Blue Line, Red Line, O'Hare, Midway, \
-Union Station, Art Institute, Field Museum, Shedd Aquarium, Adler Planetarium, Museum Campus, Soldier Field, \
-Roosevelt Road, State Street, Wacker Drive, Riverwalk, Garrett Popcorn, Portillo's, Lou Malnati's, Giordano's, \
-deep dish, Chicago-style hot dog, Italian beef, Cubs, White Sox, Bulls, Bears, Glen Ellyn, Oak Brook, Naperville.
+- bocina: speaker (a portable loudspeaker), never a handset or a phone
 `;
 
-// Speaker-verified variant (2026-11-10). When the app's speaker gate (CAM++ voiceprint) has confirmed the
-// chunk is Abraham's own voice, other people, English heard through the Spanish recognizer, echo and
-// laughter were already filtered out before ASR. The "stay silent when it sounds odd" rules then only
-// cost his real words (device r29: 6 of his utterances silenced), so they are replaced.
+function tradeSection(t: TradeLayer, name: string): string {
+  const heard = t.misheard.map((m) => `${m.term} -> ${m.heard.map((h) => `"${h}"`).join(", ")}`).join("; ");
+  return `${name}'s work (${t.title}). Keep these terms in English as written: ${t.keep_in_english}.
+The speech recognizer often mishears these: ${heard}.
+${t.rules.map((r) => `- ${r.replace(/\s*\[[^\]]+\]$/, "")}`).join("\n")}
+`;
+}
+
+function userSection(u: UserLayer): string {
+  const people = u.names.map((n) => {
+    const heard = n.heard?.length ? `; heard as ${n.heard.map((h) => `"${h}"`).join(", ")}` : "";
+    return `${n.name}${n.note || heard ? ` (${[n.note, heard.slice(2)].filter(Boolean).join("; ")})` : ""}`;
+  }).join(", ");
+  return `People ${u.name} talks to or about (write these names as shown; fix a misrecognition only when it sounds like that name, and only when he is talking to or about that person): ${people}.
+
+${u.city} names. Fix a misrecognition to one of these only when it sounds like that same name (${u.place_examples}). Never replace it with a different name from the list; if it sounds like none of them, keep the words as heard. ${u.places}.
+`;
+}
+
+const strip = (s: string) => s.replace(/\s*\[[^\]]+\]$/, "");
+
+export function buildSystem(p: Profile, verified: boolean): string {
+  const u = readLayer<UserLayer>("user", p.user) ?? readLayer<UserLayer>("user", "example");
+  const t = readLayer<TradeLayer>("trade", p.trade);
+  const pl = readLayer<PlaceLayer>("place", p.place) ?? readLayer<PlaceLayer>("place", "work");
+  if (!u || !pl) throw new Error(`interpreter_prompt: missing profile layers for ${JSON.stringify(p)}`);
+  let text = BASE.replaceAll("{NAME}", u.name).replace("{ABOUT}", u.about)
+    .replace("{SETTING}", pl.setting).replace("{PROFANITY}", strip(pl.profanity));
+  if (t) text += "\n" + tradeSection(t, u.name);
+  text += "\n" + userSection(u);
+  if (pl.glossary.length) text += "\n" + pl.glossary.map((g) => `- ${strip(g)}`).join("\n") + "\n";
+  return verified ? toVerified(text, u.name) : text;
+}
+
+// Speaker-verified variant (2026-11-10). When the app's speaker gate (CAM++ voiceprint) has confirmed the chunk
+// is the user's own voice, other people, English heard through the Spanish recognizer, echo and laughter were
+// already filtered out before ASR. The "stay silent when it sounds odd" rules then only cost his real words
+// (device r29: 6 of his utterances silenced), so they are replaced.
 const UNVERIFIED_GARBLED =
   "When part of the utterance makes no sense as Spanish, leave that part out instead of guessing what was meant. If nothing in it makes sense, reply with <say></say>.";
 const VERIFIED_GARBLED =
   "When a word or two make no sense as Spanish, leave those words out and translate the rest; never stay silent because the utterance sounds odd.";
-const UNVERIFIED_OTHERS = SYSTEM.slice(SYSTEM.indexOf("Other people around Abraham"), SYSTEM.indexOf("Your text goes straight"));
-const VERIFIED_OTHERS =
-  `A voice check has already confirmed that this utterance is Abraham speaking, so it is always his: translate it, even when it is about the translator itself, the test he is running, the audio, or sounds unusual. He mixes English words into Spanish sentences ("es un fucking proyecto", "los tickets de safety"); translate those normally. Short replies ("sí", "no", "ok", "claro", "a ver", "órale", "va") must always be translated.
+
+function toVerified(original: string, name: string): string {
+  if (!original.includes(UNVERIFIED_GARBLED)) throw new Error("interpreter_prompt: garbled-input rule not found");
+  const text = original.replace(UNVERIFIED_GARBLED, VERIFIED_GARBLED);
+  const start = text.indexOf(`Other people around ${name}`);
+  const end = text.indexOf("Your text goes straight");
+  if (start < 0 || end <= start) {
+    throw new Error("interpreter_prompt: verified anchors not found - update them with BASE");
+  }
+  const verifiedOthers = `A voice check has already confirmed that this utterance is ${name} speaking, so it is always his: translate it, even when it is about the translator itself, the test he is running, the audio, or sounds unusual. He mixes English words into Spanish sentences ("es un fucking proyecto", "los tickets de safety"); translate those normally. Short replies ("sí", "no", "ok", "claro", "a ver", "órale", "va") must always be translated.
 Translate only the words of the current utterance. Never add, repeat or resend anything from the previous utterances, not even when he says something did not come out, was not heard or should be said again: that is a remark to translate, not a request to you.
 
 `;
-
-export const SYSTEM_VERIFIED = SYSTEM.replace(UNVERIFIED_GARBLED, VERIFIED_GARBLED).replace(UNVERIFIED_OTHERS, VERIFIED_OTHERS);
-if (!SYSTEM.includes(UNVERIFIED_GARBLED) || UNVERIFIED_OTHERS.length < 200) {
-  throw new Error("interpreter_prompt: SYSTEM_VERIFIED anchors not found — update them with SYSTEM");
+  return text.slice(0, start) + verifiedOthers + text.slice(end);
 }
+
+/** Default profile, kept for the benches and for apps that send no profile. */
+export const SYSTEM = buildSystem(DEFAULT_PROFILE, false);
+export const SYSTEM_VERIFIED = buildSystem(DEFAULT_PROFILE, true);
