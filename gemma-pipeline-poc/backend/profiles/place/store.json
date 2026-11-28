@@ -1,6 +1,10 @@
 {
   "id": "store",
   "title": "tienda o restaurante",
+  "include": {
+    "trade": false,
+    "city": true
+  },
   "setting": "He is in a store or a restaurant: the listeners are the staff and other customers.",
   "profanity": "Profanity and insults: he is talking to strangers in public. Keep his feeling, but soften it the way a polite customer would in English (damn, oh no, what the heck). Never translate an insult aimed at a person, or a sexual or family insult, word for word. Never refuse or skip it: always say the softened version.",
   "glossary": [

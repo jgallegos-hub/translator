@@ -27,6 +27,9 @@ interface TradeLayer {
 }
 interface PlaceLayer {
   id: string;
+  /** Sections this place needs (default both): dropping what a place does not use saves latency (2026-11-28:
+   *  every 1,000 cached tokens cost Haiku ~65 ms to first text). */
+  include?: { trade?: boolean; city?: boolean };
   setting: string;
   profanity: string;
   glossary: string[];
@@ -113,13 +116,15 @@ ${t.rules.map((r) => `- ${r.replace(/\s*\[[^\]]+\]$/, "")}`).join("\n")}
 `;
 }
 
-function userSection(u: UserLayer): string {
+function userSection(u: UserLayer, withCity: boolean): string {
   const people = u.names.map((n) => {
     const heard = n.heard?.length ? `; heard as ${n.heard.map((h) => `"${h}"`).join(", ")}` : "";
     return `${n.name}${n.note || heard ? ` (${[n.note, heard.slice(2)].filter(Boolean).join("; ")})` : ""}`;
   }).join(", ");
-  return `People ${u.name} talks to or about (write these names as shown; fix a misrecognition only when it sounds like that name, and only when he is talking to or about that person): ${people}.
-
+  const names = `People ${u.name} talks to or about (write these names as shown; fix a misrecognition only when it sounds like that name, and only when he is talking to or about that person): ${people}.
+`;
+  if (!withCity) return names;
+  return `${names}
 ${u.city} names. Fix a misrecognition to one of these only when it sounds like that same name (${u.place_examples}). Never replace it with a different name from the list; if it sounds like none of them, keep the words as heard. ${u.places}.
 `;
 }
@@ -133,8 +138,8 @@ export function buildSystem(p: Profile, verified: boolean): string {
   if (!u || !pl) throw new Error(`interpreter_prompt: missing profile layers for ${JSON.stringify(p)}`);
   let text = BASE.replaceAll("{NAME}", u.name).replace("{ABOUT}", u.about)
     .replace("{SETTING}", pl.setting).replace("{PROFANITY}", strip(pl.profanity));
-  if (t) text += "\n" + tradeSection(t, u.name);
-  text += "\n" + userSection(u);
+  if (t && pl.include?.trade !== false) text += "\n" + tradeSection(t, u.name);
+  text += "\n" + userSection(u, pl.include?.city !== false);
   if (pl.glossary.length) text += "\n" + pl.glossary.map((g) => `- ${strip(g)}`).join("\n") + "\n";
   return verified ? toVerified(text, u.name) : text;
 }

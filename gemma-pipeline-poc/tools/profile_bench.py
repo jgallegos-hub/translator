@@ -44,7 +44,7 @@ def collect() -> list[tuple[str, str, dict]]:
             if kind == "user" and layer["id"] != user:
                 continue
             combo = {"trade": f"{user}/{layer['id']}/{PLACE}", "place": f"{user}/{TRADE}/{layer['id']}",
-                     "user": f"{layer['id']}/{TRADE}/{PLACE}"}[kind]
+                     "user": f"{layer['id']}/{TRADE}/store"}[kind]
             for t in layer.get("tests", []):
                 cases.append((f"{kind}:{layer['id']}", combo, t))
     return cases

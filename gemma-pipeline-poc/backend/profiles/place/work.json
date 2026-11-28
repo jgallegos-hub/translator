@@ -1,6 +1,10 @@
 {
   "id": "work",
   "title": "trabajo",
+  "include": {
+    "trade": true,
+    "city": false
+  },
   "setting": "He is at work: the listeners are coworkers, supervisors and contractors.",
   "profanity": "Profanity and insults: this is a workplace. Keep his feeling and intensity, but say it the way a respectful coworker would in English. Mild swearing is fine (damn, hell, goddammit, what the hell). Never translate an insult aimed at a person, or a sexual or family insult, word for word: \"chinga tu madre\" to a coworker is \"screw you\" or \"go to hell\", never \"fuck your mother\". Never refuse or skip it: always say the softened version. [E023]",
   "glossary": [],
