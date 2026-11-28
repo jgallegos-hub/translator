@@ -37,7 +37,7 @@ class ChunkDump(private val dir: File) {
         if (!index.exists()) {
             index.writeText(
                 "seq\ttime\tfile\tdurMs\tttsActive\tgate\tlines\tspanish\tenglish\toutcome\tsim\t" +
-                    "asrMs\tmtFirstMs\ttotalMs\tmt\tverified\n",
+                    "asrMs\tmtFirstMs\ttotalMs\tmt\tverified\temotion\n",
             )
         }
         if (!events.exists()) events.writeText("time\tevent\tdetail\n")
@@ -66,7 +66,7 @@ class ChunkDump(private val dir: File) {
     }
 
     /** Per-chunk timings and the translator actually used (server or local fallback). */
-    data class Timing(val asrMs: Long, val mtFirstMs: Long = -1, val totalMs: Long = -1, val mt: String = "", val verified: Boolean = false)
+    data class Timing(val asrMs: Long, val mtFirstMs: Long = -1, val totalMs: Long = -1, val mt: String = "", val verified: Boolean = false, val emotion: String = "")
 
     fun record(
         wav: ByteArray,
@@ -93,7 +93,7 @@ class ChunkDump(private val dir: File) {
                         if (private) "" else clean(lines.joinToString(" | ")), clean(spanish), clean(english), outcome,
                         similarity?.let { "%.3f".format(it) } ?: "",
                         timing?.asrMs ?: "", timing?.mtFirstMs ?: "", timing?.totalMs ?: "", timing?.mt ?: "",
-                        timing?.verified ?: "",
+                        timing?.verified ?: "", timing?.emotion ?: "",
                     ).joinToString("\t") + "\n",
                 )
             }

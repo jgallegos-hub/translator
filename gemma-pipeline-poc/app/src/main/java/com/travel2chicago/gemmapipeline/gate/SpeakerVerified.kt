@@ -11,3 +11,12 @@ import kotlin.coroutines.CoroutineContext
 class SpeakerVerified : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<SpeakerVerified>
 }
+
+/**
+ * Carried in the coroutine context of a translation so the relay translator can report which emotion
+ * tags the voice acted (ElevenLabs v4 audio tags, 2026-11-28) back to the session record.
+ */
+class EmotionSink : AbstractCoroutineContextElement(Key) {
+    @Volatile var emotion: String = ""
+    companion object Key : CoroutineContext.Key<EmotionSink>
+}

@@ -187,6 +187,11 @@ async function speak(
     const voiced = raw.replace(/^["'“”‘’«»\s]+|["'“”‘’«»\s]+$/g, "");
     // Tags go to the voice only (and only with a model that acts them); text, history and stats never show them.
     const clause = voiced.replace(TAG_RE, "").trim();
+    // Which emotions were acted, for the app's session record (2026-11-28); only the tag names, never text.
+    for (const m of voiced.matchAll(TAG_RE)) {
+      const e = m[1].toLowerCase();
+      if (TTS_TAGS) stats.emotion = stats.emotion ? `${stats.emotion},${e}` : e;
+    }
     if (!/[\p{L}\p{N}]/u.test(clause)) return;
     pending.push({ clause, tts: startTts(TTS_TAGS ? voiced : clause, spoken) });
     spoken = (spoken + " " + clause).trim();

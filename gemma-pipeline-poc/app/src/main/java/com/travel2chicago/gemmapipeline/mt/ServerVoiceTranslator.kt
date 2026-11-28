@@ -148,7 +148,13 @@ class ServerVoiceTranslator(
                                 }
                                 playQueue.send(Play.Pcm(toShorts(data, carry).also { carry = it.second }.first))
                             }
-                            3 -> { Log.i(TAG, "server stats ${String(data, Charsets.UTF_8)}"); break@loop }
+                            3 -> {
+                                val stats = String(data, Charsets.UTF_8)
+                                Log.i(TAG, "server stats $stats")
+                                kotlin.coroutines.coroutineContext[com.travel2chicago.gemmapipeline.gate.EmotionSink]?.emotion =
+                                    runCatching { JSONObject(stats).optString("emotion") }.getOrDefault("")
+                                break@loop
+                            }
                             4 -> Log.w(TAG, "server error: ${String(data, Charsets.UTF_8)}")
                         }
                     }

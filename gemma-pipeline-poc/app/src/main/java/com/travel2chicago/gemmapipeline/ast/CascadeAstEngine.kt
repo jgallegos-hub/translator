@@ -113,16 +113,19 @@ class CascadeAstEngine(
         // only splits sentences at . ! ? — so make sure the reply ends with one.
         var english: String
         val mtFirstMs: Long
+        val emotionSink = com.travel2chicago.gemmapipeline.gate.EmotionSink()
         if (mt is com.travel2chicago.gemmapipeline.mt.MlKitTranslator) {
             val (raw, first) = mt.translate(finishSentence(spanish)) {}
             english = finishSentence(raw)
             mtFirstMs = first
             if (english.isNotEmpty()) onToken(english)
         } else {
-            val (raw, first) = if (verified) {
-                kotlinx.coroutines.withContext(com.travel2chicago.gemmapipeline.gate.SpeakerVerified()) { mt.translate(spanish, onToken) }
-            } else {
-                mt.translate(spanish, onToken)
+            val (raw, first) = kotlinx.coroutines.withContext(emotionSink) {
+                if (verified) {
+                    kotlinx.coroutines.withContext(com.travel2chicago.gemmapipeline.gate.SpeakerVerified()) { mt.translate(spanish, onToken) }
+                } else {
+                    mt.translate(spanish, onToken)
+                }
             }
             english = raw
             mtFirstMs = first
@@ -137,7 +140,7 @@ class CascadeAstEngine(
         )
         chunkDump()?.record(wavBytes, chunkMs, ttsActive, gate, lineInfo, spanish, english,
             if (english.isBlank()) "silenced" else "spoken", verdict?.similarity,
-            ChunkDump.Timing(asrMs, mtFirstMs, totalMs, mtUsed, verified))
+            ChunkDump.Timing(asrMs, mtFirstMs, totalMs, mtUsed, verified, emotionSink.emotion))
         AstResult(english, totalMs, backendUsed)
     }
 
