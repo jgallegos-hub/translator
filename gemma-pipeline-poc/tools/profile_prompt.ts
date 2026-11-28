@@ -4,7 +4,7 @@ import { buildSystem } from "../backend/shared/interpreter_prompt.ts";
 
 const out: Record<string, string> = {};
 for (const arg of Deno.args) {
-  const [user, trade, place, v] = arg.split("/");
-  out[arg] = buildSystem({ user, trade, place }, v !== "plain");
+  const [user, trade, place, v, tags] = arg.split("/");
+  out[arg] = buildSystem({ user, trade, place }, v !== "plain", tags === "tags");
 }
 await Deno.stdout.write(new TextEncoder().encode(JSON.stringify(out)));

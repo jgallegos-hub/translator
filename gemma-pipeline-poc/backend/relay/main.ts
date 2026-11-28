@@ -28,9 +28,9 @@ function resolveProfile(raw: unknown): Profile {
 }
 
 function systemFor(p: Profile, verified: boolean): string {
-  const k = `${p.user}/${p.trade}/${p.place}/${verified ? "v" : "p"}`;
+  const k = `${p.user}/${p.trade}/${p.place}/${verified ? "v" : "p"}/${TTS_TAGS ? "t" : "-"}`;
   let s = systems.get(k);
-  if (!s) systems.set(k, s = buildSystem(p, verified));
+  if (!s) systems.set(k, s = buildSystem(p, verified, TTS_TAGS));
   return s;
 }
 import { hedged, SayFilter, takeClause } from "./say.ts";
@@ -41,6 +41,9 @@ const MAX_HISTORY = 3;
 const HEDGE_MS = Number(Deno.env.get("HEDGE_MS") ?? "1200"); // normal first token ~0.5 s
 const VOICE_ID = Deno.env.get("VOICE_ID") ?? "cjVigY5qzO86Huf0OWal"; // ElevenLabs "Eric"
 const TTS_MODEL = Deno.env.get("TTS_MODEL") ?? "eleven_flash_v2_5";
+// Audio tags ([angry], [laughs]...) only exist in Eleven v3 / v4; with Flash they would be read aloud (2026-11-28).
+const TTS_TAGS = /^eleven_v[34]/.test(TTS_MODEL);
+const TAG_RE = /\[(angry|frustrated|laughs|excited|sad|surprised)\]\s*/gi;
 /** Eric at 1.0 runs ~4.2 words/s and felt rushed; Abraham picked 0.90 + 200 ms by ear (2026-11-05).
  *  0.85 produced a stretched, shout-like artifact at a sentence end. */
 const TTS_SPEED = Number(Deno.env.get("TTS_SPEED") ?? "0.9");
@@ -181,9 +184,11 @@ async function speak(
 
   const enqueue = (raw: string) => {
     // Haiku sometimes wraps the reply in quotes; never speak quotes or punctuation-only pieces.
-    const clause = raw.replace(/^["'“”‘’«»\s]+|["'“”‘’«»\s]+$/g, "");
+    const voiced = raw.replace(/^["'“”‘’«»\s]+|["'“”‘’«»\s]+$/g, "");
+    // Tags go to the voice only (and only with a model that acts them); text, history and stats never show them.
+    const clause = voiced.replace(TAG_RE, "").trim();
     if (!/[\p{L}\p{N}]/u.test(clause)) return;
-    pending.push({ clause, tts: startTts(clause, spoken) });
+    pending.push({ clause, tts: startTts(TTS_TAGS ? voiced : clause, spoken) });
     spoken = (spoken + " " + clause).trim();
     notify();
   };

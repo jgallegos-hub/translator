@@ -131,7 +131,7 @@ ${u.city} names. Fix a misrecognition to one of these only when it sounds like t
 
 const strip = (s: string) => s.replace(/\s*\[[^\]]+\]$/, "");
 
-export function buildSystem(p: Profile, verified: boolean): string {
+export function buildSystem(p: Profile, verified: boolean, tags = false): string {
   const u = readLayer<UserLayer>("user", p.user) ?? readLayer<UserLayer>("user", "example");
   const t = readLayer<TradeLayer>("trade", p.trade);
   const pl = readLayer<PlaceLayer>("place", p.place) ?? readLayer<PlaceLayer>("place", "work");
@@ -141,8 +141,18 @@ export function buildSystem(p: Profile, verified: boolean): string {
   if (t && pl.include?.trade !== false) text += "\n" + tradeSection(t, u.name);
   text += "\n" + userSection(u, pl.include?.city !== false);
   if (pl.glossary.length) text += "\n" + pl.glossary.map((g) => `- ${strip(g)}`).join("\n") + "\n";
+  if (tags) text += "\n" + TAGS_SECTION;
   return verified ? toVerified(text, u.name) : text;
 }
+
+// Voice direction for ElevenLabs v3/v4 (2026-11-28): audio tags such as [angry] change the delivery. Only loaded
+// when the relay uses such a model (Flash would read the tag aloud). Kept short: most phrases get no tag.
+const TAGS_SECTION = `Voice direction: the voice reading your text can act emotions. Only when the emotion of the current \
+utterance is unmistakable from its own words (swearing in anger, a complaint, laughing, cheering, bad news), start the \
+<say> text with exactly one of these tags: [angry], [frustrated], [laughs], [excited], [sad], [surprised]. Otherwise use \
+no tag: plain questions, instructions, reports and small talk never get one. Never invent an emotion, never use two \
+tags, and never put a tag anywhere but the start.
+`;
 
 // Speaker-verified variant (2026-11-10). When the app's speaker gate (CAM++ voiceprint) has confirmed the chunk
 // is the user's own voice, other people, English heard through the Spanish recognizer, echo and laughter were
