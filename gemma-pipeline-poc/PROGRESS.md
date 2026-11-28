@@ -2266,3 +2266,4 @@ re-enrolar con frases cortas.
   (relay v10). El relay nuevo acepta apps sin perfil (usa trabajo por defecto).
 
 - Desplegado 28-nov: relay **v11** (`registry.fly.io/traductor-t2c:deployment-01M8GKBSH0PWW2AJG4BCPCTY3N`). Prueba en vivo: carne asada en tienda, chiller en trabajo, grosería suavizada en trabajo y literal en casa; app con selector instalada.
+- Prueba 28-nov (5 min, Trabajo): 28 frases, mediana 1.0 s; Abraham: "no noté tanta latencia" -> se queda la opción A. Perfil OK en vivo (groserías suavizadas, chiller, CRAC/CRAH, Claude). Nuevos: E027 refranes, E028.
