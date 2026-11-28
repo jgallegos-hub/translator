@@ -2265,3 +2265,4 @@ re-enrolar con frases cortas.
   `flyctl deploy --app traductor-t2c --image registry.fly.io/traductor-t2c:deployment-01M75XDEQCZJ0VWFEX6RAF5RDX`
   (relay v10). El relay nuevo acepta apps sin perfil (usa trabajo por defecto).
 
+- Desplegado 28-nov: relay **v11** (`registry.fly.io/traductor-t2c:deployment-01M8GKBSH0PWW2AJG4BCPCTY3N`). Prueba en vivo: carne asada en tienda, chiller en trabajo, grosería suavizada en trabajo y literal en casa; app con selector instalada.
