@@ -92,3 +92,41 @@ LE Audio viene apagado por defecto y se activa por cada audífono. El teléfono 
 - un evento si la salida a la JBL se interrumpe.
 
 Al cambiar de mic hay que volver a grabar su voz (E009).
+
+## Primera prueba con los Pixel Buds Pro 2 — 29-nov (noche)
+
+**Cómo se activó LE Audio en HyperOS** (Xiaomi 15T Pro, Android 17):
+1. Recién vinculados por la app de Pixel Buds quedan por Bluetooth normal (música + llamadas). El permiso de LE Audio del dispositivo queda en `FORBIDDEN`: la lista interna de HyperOS (`fp_leaudio_support*`) sólo trae modelos Xiaomi, y el código de los Pixel Buds (`02fc97`) no está.
+2. Opciones de desarrollador:
+   - *BT LE audio mode*: **Unicast and broadcast** (como venía);
+   - **Bypass BT LE Audio Allowlist: activado**;
+   - *Disable BT LE audio hardware*: apagado.
+3. **Reiniciar el teléfono.** Sin reiniciar, el Bypass no se aplica.
+4. Bluetooth → Pixel Buds → ⓘ: aparece el interruptor **LE Audio** ("Experimental. Improves audio quality"). Al activarlo, el teléfono suelta la conexión normal de los audífonos y los conecta por LE Audio.
+
+**Lo que se confirmó por adb:**
+- Los audífonos quedan como `ble_headset`, con salida y entrada (`AUDIO_DEVICE_IN_BLE_HEADSET`).
+- Mic: LC3 **mono** a 8–48 kHz, en el audífono izquierdo. Acepta los usos "llamada" y **"Live"**, es decir, grabar sin modo llamada.
+- Salida: LC3 estéreo a 48 kHz.
+- **En reposo, la JBL (Bluetooth normal) y los audífonos (LE Audio) conviven**: los dos quedan conectados y activos a la vez, y la música sonó en la JBL.
+
+**Prueba de grabación (Grabadora de Xiaomi, ~15 s):**
+- ✅ La Grabadora sí grabó del mic de los audífonos.
+- ❌ **LE Audio se cayó 3 veces en ~20 s**: se desconectaba y reconectaba cada ~8 s. Abraham oyó el aviso de reconexión dos veces en el audífono derecho.
+- ❌ Cada vez que LE Audio reconectaba, Android dejaba la JBL **sin salida activa**. Al final quedó conectada pero sin audio.
+- Durante la prueba no sonaba música: YouTube se pausó al cambiar de app. Las caídas no se debieron a transmitir a las dos bocinas a la vez.
+
+**Sospechosos de las caídas, por aislar:**
+1. Tener la JBL conectada al mismo tiempo, aunque esté en silencio.
+2. La Grabadora pide **estéreo a 48 kHz** y el mic sólo da mono; la diferencia podría forzar a renegociar la conexión. Nuestra app pediría mono a 16 kHz, así que la Grabadora no es una prueba fiel.
+3. El soporte "Experimental" de HyperOS con audífonos fuera de su lista.
+
+**Siguientes pruebas:**
+1. Grabadora **con la JBL desconectada**: si ya no se cae, el problema es la convivencia.
+2. **Nuestra app en mono 16 kHz** (requiere el cambio en la app, pendiente de la aprobación de Abraham):
+   - selector de entrada con `TYPE_BLE_HEADSET`;
+   - registrar el dispositivo y la calidad real;
+   - un evento cuando se cae LE Audio o la JBL deja de estar activa.
+3. Si con la app aguanta: frases contra la diadema (latencia, reconocimiento, similitud de voz) y escuchar audio en el oído mientras habla.
+
+**Para regresar como estaba:** apagar el interruptor LE Audio en los detalles de los audífonos. El Bypass puede quedarse activo.
