@@ -207,3 +207,26 @@ Fuentes en el informe de la investigación (fichas de Antlion, Sennheiser, RODE,
 1. Modo conversación grabando con `AudioRecord` (sin MMAP): ¿llega audio real?
 2. `MODE_NORMAL` + `setCommunicationDevice(BLE)` + `AudioRecord` `VOICE_COMMUNICATION`: ¿llega audio **y** la voz se queda en la JBL?
 3. `MODE_NORMAL` + `AudioRecord` `MIC` + `setPreferredDevice(BLE)` (lo que indica la guía oficial): confirmar que el modo "Live" está roto en este teléfono.
+
+### Plan para el 2-dic (camino B, aprobado por Abraham)
+
+**Por qué vale la pena (Abraham):**
+- Resuelve de raíz el cable y el conector.
+- Suma la cancelación de ruido de los audífonos.
+- Los Pixel Buds detectan la voz también por la vibración al hablar y con varios mics. Eso podría filtrar mejor la voz del usuario y ayudar al filtro de voz.
+
+**Experimentos**, en la rama `experimento/le-audio-2026-12-01`. Antes de empezar se revisa el respaldo; si algo falla, se reinstala la app respaldada.
+
+| # | Cómo graba la app | Pregunta | Mide |
+|---|---|---|---|
+| 1 | Modo conversación + `AudioRecord` (sin MMAP) | ¿Llega audio real (pico > 0)? | Pico/RMS por fragmento, kHz real, caídas |
+| 2 | `MODE_NORMAL` + `setCommunicationDevice(BLE)` + `AudioRecord` `VOICE_COMMUNICATION` | ¿Llega audio **y** la voz se queda en la JBL? | Lo mismo + `voice_route` + A2DP activo en `dumpsys` |
+| 3 | `MODE_NORMAL` + `AudioRecord` `MIC` + `setPreferredDevice(BLE)` | ¿El modo "Live" está roto en este teléfono? | Estado del stream LE (`ENABLING`/`STREAMING`) |
+
+**Cómo se prepara:**
+- Un selector del modo (1/2/3) en la app experimental, para no recompilar entre pruebas.
+- Cada sesión registra en `events.tsv` el modo, el dispositivo, los kHz y la ruta de la voz.
+
+**Si 1 o 2 dan audio real:** ronda de frases contra la diadema (latencia, reconocimiento, similitud con su voz registrada) y una evaluación de cuánto ayuda la cancelación de ruido. Hay que volver a registrar su voz con el mic de los audífonos.
+- **Si sólo funciona el 1** (voz en los audífonos): evaluar la opción del segundo dispositivo para la JBL.
+- **Si ninguno funciona:** camino B descartado con datos; seguir con el ModMic Wireless (camino A).
