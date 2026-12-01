@@ -1,6 +1,7 @@
 package com.travel2chicago.gemmapipeline.tts
 
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
@@ -124,6 +125,24 @@ class TtsAudioPlayer(
     private val mutex = Mutex()
 
     /**
+     * Output the voice must use even when Android would send media elsewhere (2026-12-01: with the LE Audio
+     * earbuds as the mic the app is in communication mode, and the translation must still come out of the
+     * speaker). Null = the system's default route, as before.
+     */
+    @Volatile private var preferredOutput: AudioDeviceInfo? = null
+
+    /** Called with a device description whenever the voice's actual output changes (or "none"). */
+    @Volatile var onRouteChanged: ((String) -> Unit)? = null
+
+    fun setPreferredOutput(device: AudioDeviceInfo?) {
+        preferredOutput = device
+        track?.let { t ->
+            val ok = t.setPreferredDevice(device)
+            Log.i(TAG, "setPreferredDevice(${device?.productName}/${device?.type}) -> $ok")
+        }
+    }
+
+    /**
      * Bluetooth keep-alive. El A2DP se "duerme" tras unos segundos de
      * silencio y, al despertar, recorta o retrasa el inicio del audio
      * (device test 2026-10-08: sólo 2 de 10 chirps sonaron; el delay
@@ -238,6 +257,11 @@ class TtsAudioPlayer(
             .setBufferSizeInBytes(minBuf * 2)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
+        preferredOutput?.let { Log.i(TAG, "init: setPreferredDevice(${it.productName}) -> ${t.setPreferredDevice(it)}") }
+        t.addOnRoutingChangedListener({ r ->
+            val d = r.routedDevice
+            onRouteChanged?.invoke(if (d == null) "none" else "${d.productName} [type ${d.type}] (id=${d.id})")
+        }, null)
         t.play()
         track = t
         framesWritten = 0L

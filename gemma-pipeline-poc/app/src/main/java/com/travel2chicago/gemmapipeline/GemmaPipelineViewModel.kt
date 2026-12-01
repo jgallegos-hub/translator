@@ -265,6 +265,8 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
     private val bus = AudioEventBus(bufferCapacity = 128)
     private val nativeEngine: NativeAudioEngine = NativeAudioEngine.create(audioConfig)
     private val deviceManager = AudioDeviceManager(app, bus)
+    /** Communication mode for the LE Audio earbuds mic (2026-12-01); a no-op for the USB headset. */
+    private val leAudioRoute = com.travel2chicago.gemmapipeline.audio.LeAudioRoute(app)
     private val captureManager = AudioCaptureManager(nativeEngine, bus, audioConfig, viewModelScope)
     private val playbackManager = AudioPlaybackManager(app, nativeEngine, audioConfig, viewModelScope)
     /**
@@ -364,6 +366,11 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
         stopEchoDataset()
         pipeline?.stop()
         captureManager.stop()
+        if (leAudioRoute.active) {
+            leAudioRoute.exit()
+            ttsPlayer.setPreferredOutput(null)
+            chunkDump?.event("le_audio_exit")
+        }
         playbackManager.stop()
         ttsPlayer.close()
         deviceManager.unregister()
@@ -615,12 +622,27 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val deviceId = _state.value.selectedInputId ?: 0
-        if (!captureManager.start(deviceId, aecEnabled = astConfig.aecEnabled)) {
+        // LE Audio earbuds: only the Conversational context streams on this phone, which needs communication
+        // mode and the VoiceCommunication preset; the voice is pinned to the selected speaker (JBL).
+        val leRoute = leAudioRoute.enterIfLeAudio(_state.value.selectedInput?.info)
+        if (leRoute != null) {
+            ttsPlayer.setPreferredOutput(_state.value.selectedOutput?.info)
+            log("LE Audio input: $leRoute; voice pinned to ${_state.value.selectedOutput?.displayName}")
+        }
+        if (!captureManager.start(deviceId, aecEnabled = astConfig.aecEnabled || leRoute != null)) {
             log("[ERROR] captureManager.start failed")
+            leAudioRoute.exit()
             return
         }
         val actualSr = nativeEngine.actualSampleRateCapture()
         log("Capture actual sample rate: $actualSr Hz")
+        // Session record: which mic and how it actually opened (2026-12-01).
+        chunkDump?.event(
+            "input",
+            "${_state.value.selectedInput?.displayName ?: "default"} routed=${nativeEngine.captureRoutedDeviceId()} " +
+                "sr=$actualSr preset=${if (astConfig.aecEnabled || leRoute != null) "voice_comm" else "unprocessed"}" +
+                (leRoute?.let { " le=[$it]" } ?: ""),
+        )
         p.setCaptureSampleRate(actualSr)
         p.setTtsPlayingRef(ttsPlaying)
         // Apply current full-duplex flag before start so the first audio
@@ -645,6 +667,8 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
         val k = kokoroEngine ?: run { log("[ERROR] Kokoro not loaded yet"); return }
         // Init the TTS player lazily here so a missing audio output device
         // surfaces at start-pipeline time, not at app launch.
+        // Where the voice actually comes out, so a session shows when the speaker lost it (2026-12-01).
+        ttsPlayer.onRouteChanged = { d -> log("Voice output routed to $d"); chunkDump?.event("voice_route", d) }
         runCatching { ttsPlayer.init() }
             .onFailure { log("[ERROR] TTS player init failed: ${it.message}") }
         // Pass the player as a TtsPlayerSink so the router can drive
@@ -721,6 +745,11 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
         stopEchoDataset()
         pipeline?.stop()
         captureManager.stop()
+        if (leAudioRoute.active) {
+            leAudioRoute.exit()
+            ttsPlayer.setPreferredOutput(null)
+            chunkDump?.event("le_audio_exit")
+        }
         _state.update {
             it.copy(
                 capturing = false,
