@@ -1,6 +1,6 @@
 # Investigación: audio de entrada (micrófono) — 29-nov-2026
 
-Mejora de hardware. **Estado: investigación, sin compra ni cambios en la app.**
+Mejora de hardware. **Estado (1-dic): LE Audio descartado con este teléfono (ver al final); siguiente: opción A.**
 
 ## Problema
 
@@ -130,3 +130,38 @@ Al cambiar de mic hay que volver a grabar su voz (E009).
 3. Si con la app aguanta: frases contra la diadema (latencia, reconocimiento, similitud de voz) y escuchar audio en el oído mientras habla.
 
 **Para regresar como estaba:** apagar el interruptor LE Audio en los detalles de los audífonos. El Bypass puede quedarse activo.
+
+## Pruebas de aislamiento y con la app — 1-dic-2026
+
+| Prueba | Resultado |
+|---|---|
+| Grabadora **sin la JBL** | Igual: LE Audio se cae cada ~7.5 s. **La JBL no es la causa.** |
+| Grabadora **con la app de Pixel Buds detenida** | No se pudo aislar: los servicios de Google la vuelven a abrir a los 3 s. Mismo patrón de caídas. |
+| **Llamada al buzón** (modo conversación) | ✅ **Estable**, LC3 mono a 32 kHz, 42 s sin caídas. |
+| Ajustes de la app de Pixel Buds | Nada explica la falla. Multipoint apagado; *Live translate* requiere la app Translate, que no está instalada; *Audio switch* encendido. |
+
+**Diagnóstico del modo "Live" (log del Bluetooth):**
+- El canal del mic se queda en `ENABLING` y nunca llega a `STREAMING`.
+- El sistema de audio del teléfono (`AudioALSACaptureDataClientDsp`) registra `BLE device read fail, re-open!`, más de 1,000 veces en 20 s.
+- Luego los audífonos dejan de responder (`reason 0x08`, tiempo agotado) y reconectan.
+- En modo conversación sí transmiten.
+
+Con este teléfono, los audífonos sólo entregan el mic en modo conversación.
+
+**Prueba con la app en modo conversación** (rama `experimento/le-audio-2026-12-01`):
+
+| | Resultado |
+|---|---|
+| Lo que hace el código | Si la entrada es `BLE_HEADSET`: `MODE_IN_COMMUNICATION` + `setCommunicationDevice` + preset `VoiceCommunication`, y la voz fijada a la JBL con `setPreferredDevice`. Requiere el permiso `MODIFY_AUDIO_SETTINGS`; sin él, Android ignora el `setMode` (primer intento: `NORMAL->NORMAL`). |
+| Sesión 20261201_164329 | El modo sí se activó y no hubo caídas. |
+| ❌ Mic | Entregó **silencio total** (pico 0) y a cuentagotas: ~4 s de audio en 31 s. |
+| ❌ Voz | A los 2 s, **Android movió la voz a los audífonos**: en modo conversación fija los audífonos como salida preferida (`setPreferredDevicesForStrategyInt` estrategias 1 y 7), por encima del `setPreferredDevice` de la app. |
+
+**Decisión (Abraham, 1-dic):**
+- LE Audio **no sirve con este teléfono** para "mic en los audífonos + voz por la JBL".
+- La app regresó al respaldo, la etiqueta `pre-le-audio-2026-12-01`. Se reinstaló la copia exacta de la app con el mismo SHA-256.
+- El código queda sólo como referencia en la rama `experimento/le-audio-2026-12-01`.
+- Siguiente: la **opción A** (mic inalámbrico con receptor USB-C), que el teléfono ve como mic USB normal.
+- Pendiente de Abraham: devolver los Pixel Buds dentro del plazo.
+
+**Para dejar el teléfono como estaba:** apagar el interruptor LE Audio en los detalles de los audífonos. El Bypass de Opciones de desarrollador puede quedarse activo o apagarse; no afecta otros dispositivos.

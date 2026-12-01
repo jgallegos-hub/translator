@@ -2282,3 +2282,7 @@ re-enrolar con frases cortas.
   - En reposo conviven la JBL (A2DP) y los audífonos (LE).
   - Al grabar con la Grabadora: usa el mic de los audífonos, pero **LE Audio se cae cada ~8 s**, y al reconectar Android deja la JBL sin salida activa.
   - Siguiente: aislar (JBL desconectada; nuestra app en mono 16 kHz). El cambio de la app sigue pendiente de aprobación.
+- LE Audio descartado 1-dic (detalle en `docs/investigacion-audio-entrada-2026-11.md`):
+  - Grabadora sin la JBL: mismas caídas cada ~7.5 s. En llamada, estable a 32 kHz. El modo "Live" nunca llega a transmitir (`BLE device read fail`).
+  - App en modo conversación (rama `experimento/le-audio-2026-12-01`, necesitó `MODIFY_AUDIO_SETTINGS`): sin caídas, pero el mic entregó silencio y Android movió la voz de la JBL a los audífonos.
+  - **Decisión:** app regresada al respaldo (etiqueta `pre-le-audio-2026-12-01`, APK idéntico). Siguiente: mic inalámbrico con receptor USB-C. Abraham devuelve los Pixel Buds.
