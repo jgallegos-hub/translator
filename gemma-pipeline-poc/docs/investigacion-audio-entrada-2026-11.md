@@ -165,3 +165,45 @@ Con este teléfono, los audífonos sólo entregan el mic en modo conversación.
 - Pendiente de Abraham: devolver los Pixel Buds dentro del plazo.
 
 **Para dejar el teléfono como estaba:** apagar el interruptor LE Audio en los detalles de los audífonos. El Bypass de Opciones de desarrollador puede quedarse activo o apagarse; no afecta otros dispositivos.
+
+## Decisión de Abraham y nueva investigación — 1-dic-2026
+
+- La versión actual (ModMic cardioide con cable USB) es estable y está probada en campo. Pero **el conector USB del mic ya se dañó** (sigue funcionando), así que el audio tiene que llegar **inalámbrico**.
+- **No devuelve los Pixel Buds Pro 2**: buen audio y cancelación de ruido, y abren la puerta a interactuar con agentes por voz.
+- Dos caminos a investigar a fondo.
+
+### Camino A: mic inalámbrico con receptor USB-C
+
+| Candidato | Patrón | Latencia | Notas | Precio |
+|---|---|---|---|---|
+| **Antlion ModMic Wireless** | **Omni o cardioide, conmutable** | ~34 ms | 12 h de batería, se usa mientras carga. Dongle **USB-A** (necesita OTG A→C). Sin soporte oficial en Android ni reportes en teléfonos | $149.95 |
+| Sennheiser Profile Wireless | Omni; entrada 3.5 mm con bloqueo, **3.3 V** | <8 ms | USB Audio Class 2.0. Se conecta al teléfono con cable (sin palanca). 7 h + estuche | — |
+| RODE Wireless GO (Gen 3) | Omni; entrada 3.5 mm con bloqueo (voltaje no publicado) | — | Cable USB-C a USB-C. 7 h | $199 |
+| Hollyland Lark Max 2 | Omni; adaptador 3.5 mm a ~3 V | 20–25 ms | Receptor rígido de 5.9 g que también carga el teléfono (podría presentarse como salida). 11 h | $279 |
+| Samson XPD2 Headset | Diadema omni pegada a la boca | — | 32 kHz, 20 h. Dongle USB-A. Quejas de cortes con mucho Wi-Fi | $69.99 |
+
+Fuentes en el informe de la investigación (fichas de Antlion, Sennheiser, RODE, Hollyland, Samson y Shure).
+
+- **SM31FH con transmisor:** pide 5 V (máximo 10 V) y funciona con menos voltaje, perdiendo algo de nivel. Pero los adaptadores comerciales TA4F→3.5 mm están cableados para Sennheiser EW: habría que hacer un cable a medida y medirlo.
+- **Lavalier cardioide Sennheiser ME 4:** pide 10 V. Con los 3.3 V del Profile probablemente suene bajo.
+- **Riesgo general:** algunos receptores USB se quedan con la salida de audio y apagan la bocina Bluetooth. Hay que comprobarlo con cada uno.
+- **Contra el esfuerzo mecánico:** mejor un receptor con cable corto (RODE, Profile) que uno rígido. Para un dongle USB-A, usar un OTG flexible y sujetarlo.
+
+### Camino B: audífonos LE Audio (Pixel Buds Pro 2)
+
+- **La limitación es de Android en general, no sólo de HyperOS:**
+  - El `ActiveDeviceManager` de AOSP hace **excluyentes** LE Audio y A2DP mientras el modo dual esté apagado, y el modo dual sólo contempla el mismo dispositivo.
+  - En `MODE_IN_COMMUNICATION`, el motor de audio manda MEDIA a la estrategia de llamada, que sigue al dispositivo de comunicación y quita A2DP. Por eso la voz se fue a los audífonos.
+  - Cambiar de teléfono probablemente no lo resuelve.
+- **No hay reportes públicos** de apps que graben el mic LE Audio fuera de llamada, en ningún teléfono. Los Xiaomi Buds graban con su propia app, no a través de Android.
+- **El mic en silencio** probablemente fue la ruta MMAP de AAudio. Hay casos documentados en Xiaomi; `AudioRecord` o Oboe sin MMAP podrían dar audio real.
+- **Auracast a la JBL:** poco viable. La Go 4 lo usa como modo fiesta entre bocinas JBL, y Android no lo combina con el modo conversación.
+- **Alternativas:**
+  - Dongle **Creative BT-W6** (LE Audio, mic USB; sin confirmar en Android).
+  - Un **segundo dispositivo** conectado a la JBL que reproduzca la voz recibida por red.
+
+### Experimentos baratos pendientes (camino B, rama `experimento/le-audio-2026-12-01`)
+
+1. Modo conversación grabando con `AudioRecord` (sin MMAP): ¿llega audio real?
+2. `MODE_NORMAL` + `setCommunicationDevice(BLE)` + `AudioRecord` `VOICE_COMMUNICATION`: ¿llega audio **y** la voz se queda en la JBL?
+3. `MODE_NORMAL` + `AudioRecord` `MIC` + `setPreferredDevice(BLE)` (lo que indica la guía oficial): confirmar que el modo "Live" está roto en este teléfono.
