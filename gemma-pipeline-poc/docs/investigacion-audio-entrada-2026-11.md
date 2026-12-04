@@ -230,3 +230,36 @@ Fuentes en el informe de la investigación (fichas de Antlion, Sennheiser, RODE,
 **Si 1 o 2 dan audio real:** ronda de frases contra la diadema (latencia, reconocimiento, similitud con su voz registrada) y una evaluación de cuánto ayuda la cancelación de ruido. Hay que volver a registrar su voz con el mic de los audífonos.
 - **Si sólo funciona el 1** (voz en los audífonos): evaluar la opción del segundo dispositivo para la JBL.
 - **Si ninguno funciona:** camino B descartado con datos; seguir con el ModMic Wireless (camino A).
+
+### Resultados 3/4-dic (camino B funciona con la bocina del teléfono)
+
+Rama `experimento/le-audio-2026-12-01` (commits f0a2437, 5b37af6, d5cf792). Sesiones `20261204_003704` y `20261204_011409`.
+
+**Modo 2 funciona:** `MODE_NORMAL` + `setCommunicationDevice(BLE)` + `AudioRecord` Java `VOICE_COMMUNICATION` 16 kHz + `setPreferredDevice(BLE)`.
+- Audio real a 16.0 kHz sin caídas (Oboe/AAudio daba ceros; con `AudioRecord` no).
+- El filtro de voz lo reconoce sin volver a registrar su voz (sim 0.42–0.79).
+- Hablar encima de la traducción funciona; sin eco.
+
+**La JBL es imposible con el mic LE activo:**
+- AOSP bloquea A2DP mientras LE Audio transmite (`btif_a2dp_source StartStream: unable to start stream: LEA is active`).
+- Además, con la JBL conectada al teléfono el mic de los audífonos cae a 1.1 kHz con pico 0 (silencio). Hay que desconectar la JBL del Bluetooth del teléfono.
+
+**Salida en la bocina del teléfono (5b37af6):**
+- Con los audífonos como mic, la voz se fija a `TYPE_BUILTIN_SPEAKER` sin importar la salida elegida (antes caía a veces al auricular de llamadas).
+- Android movía la voz a los audífonos ~1.6 s después de cada inicio; ahora la app la regresa (`voice_route re-pin`). Una vez al inicio de cada sesión.
+- Volumen multimedia 30/30: "se escucha muy bien".
+- Al bloquear y desbloquear la pantalla, por un instante la voz suena en los audífonos y el mic se atrasa ~0.5 s (13 kHz y luego 19 kHz; no se pierde audio). Pasa por debajo de la app (no hay `voice_route`); cosmético.
+- **Zumbido con pantalla bloqueada:** el tono continuo de 20 Hz (E013) se oía en la bocina del teléfono. Con la bocina del teléfono ahora se escribe ruido suave del mismo pico. Abraham no oyó zumbido; MIUI no silenció la app en 3 min bloqueada (mic a 16 kHz, frases traducidas y escuchadas).
+
+**Prueba de ruido simulado** (JBL conectada a la PC como fuente de ruido, 4 fases):
+- **Ninguna voz ajena se coló:** podcast en español e inglés, hasta al 100 %, ~80 s de silencio en cada uno: 0 frases traducidas que no fueran de Abraham. En toda la sesión, 5 bloqueos + 3 debajo del umbral, todos fragmentos de 1.5–2.7 s. Los audífonos filtran casi todo antes del filtro de voz.
+- **Sin eco** de la propia voz de la app.
+- **Limitación:** con ruido alto la voz de Abraham también llega degradada ("yo dije faceum", "río ambiente", "subir instinto… lemas"); tuvo que casi gritar. Al bajar el ruido mejoró de inmediato. Con ruido moderado, bien.
+- Pendiente: si la traducción se oye en la bocina del teléfono con ruido alto.
+
+**Plan gradual (Abraham, 4-dic):**
+1. **Modo 4** (d5cf792): `VOICE_RECOGNITION` en lugar de `VOICE_COMMUNICATION`, para no sumar la supresión de ruido de Android a la de los audífonos. La sesión registra qué efectos aplica Android (`fx=[NS=… AEC=… AGC=…]`). Comparar con el modo 2 con el mismo ruido alto.
+2. **Filtro por software** (filtro de voz CAM++ y demás procesamiento propio) en pruebas con los audífonos: si los audífonos ya hacen el trabajo, quitar procesamiento doble puede dar claridad y menos latencia.
+3. Evaluar ajustes en el reconocedor (Moonshine) o darle más contexto a Haiku para inferir y componer frases dañadas.
+
+Reserva: ModMic Wireless (camino A) si el ruido fuerte del trabajo es constante.

@@ -2286,3 +2286,8 @@ re-enrolar con frases cortas.
   - Grabadora sin la JBL: mismas caídas cada ~7.5 s. En llamada, estable a 32 kHz. El modo "Live" nunca llega a transmitir (`BLE device read fail`).
   - App en modo conversación (rama `experimento/le-audio-2026-12-01`, necesitó `MODIFY_AUDIO_SETTINGS`): sin caídas, pero el mic entregó silencio y Android movió la voz de la JBL a los audífonos.
   - **Decisión:** app regresada al respaldo (etiqueta `pre-le-audio-2026-12-01`, APK idéntico). Siguiente: mic inalámbrico con receptor USB-C. Abraham devuelve los Pixel Buds.
+- LE Audio **retomado y funcionando** 3/4-dic (detalle en `docs/investigacion-audio-entrada-2026-11.md`; Abraham se queda con los Pixel Buds Pro 2):
+  - Rama `experimento/le-audio-2026-12-01`: modo 2 (`MODE_NORMAL` + dispositivo de comunicación + `AudioRecord` Java) da audio real a 16 kHz; filtro de voz lo reconoce sin re-registro; sin eco.
+  - La JBL no puede sonar con el mic LE activo (AOSP "LEA is active"); la voz se fija a la bocina del teléfono (re-pin si Android la mueve). Zumbido de pantalla bloqueada corregido con ruido suave en la bocina del teléfono.
+  - Ruido simulado: 0 voces ajenas coladas (podcast español/inglés al 100 %), pero con ruido alto la voz propia se degrada.
+  - Siguiente (gradual): modo 4 `VOICE_RECOGNITION`; luego quitar procesamiento por software doble; luego ajustes en reconocedor/Haiku. Respaldo: etiqueta `pre-le-audio-2026-12-01` + APK.
