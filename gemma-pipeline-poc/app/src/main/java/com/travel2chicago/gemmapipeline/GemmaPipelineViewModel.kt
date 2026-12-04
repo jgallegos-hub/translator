@@ -267,6 +267,8 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
     private val deviceManager = AudioDeviceManager(app, bus)
     /** Communication mode for the LE Audio earbuds mic (2026-12-01); a no-op for the USB headset. */
     private val leAudioRoute = com.travel2chicago.gemmapipeline.audio.LeAudioRoute(app)
+    /** Java AudioRecord capture for the LE Audio experiments (2026-12-02). */
+    private val leRecorder = com.travel2chicago.gemmapipeline.audio.LeAudioRecorder(bus)
     private val captureManager = AudioCaptureManager(nativeEngine, bus, audioConfig, viewModelScope)
     private val playbackManager = AudioPlaybackManager(app, nativeEngine, audioConfig, viewModelScope)
     /**
@@ -366,6 +368,7 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
         stopEchoDataset()
         pipeline?.stop()
         captureManager.stop()
+        leRecorder.stop()
         if (leAudioRoute.active) {
             leAudioRoute.exit()
             ttsPlayer.setPreferredOutput(null)
@@ -624,25 +627,36 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
         val deviceId = _state.value.selectedInputId ?: 0
         // LE Audio earbuds: only the Conversational context streams on this phone, which needs communication
         // mode and the VoiceCommunication preset; the voice is pinned to the selected speaker (JBL).
-        val leRoute = leAudioRoute.enterIfLeAudio(_state.value.selectedInput?.info)
+        val leMode = runCatching {
+            java.io.File(getApplication<Application>().getExternalFilesDir(null), "le_mode.txt").readText().trim().toInt()
+        }.getOrDefault(1)
+        val leRoute = leAudioRoute.enterIfLeAudio(_state.value.selectedInput?.info, leMode)
+        val actualSr: Int
         if (leRoute != null) {
             ttsPlayer.setPreferredOutput(_state.value.selectedOutput?.info)
             log("LE Audio input: $leRoute; voice pinned to ${_state.value.selectedOutput?.displayName}")
+            leRecorder.onStats = { msg -> log("LE rec $msg"); chunkDump?.event("rec_stats", msg) }
+            val rec = leRecorder.start(leAudioRoute.source, _state.value.selectedInput?.info)
+            if (rec == null) {
+                log("[ERROR] LE AudioRecord start failed")
+                leAudioRoute.exit()
+                return
+            }
+            actualSr = 16_000
+            chunkDump?.event("input", "${_state.value.selectedInput?.displayName} le=[$leRoute] rec=[$rec]")
+        } else {
+            if (!captureManager.start(deviceId, aecEnabled = astConfig.aecEnabled)) {
+                log("[ERROR] captureManager.start failed")
+                return
+            }
+            actualSr = nativeEngine.actualSampleRateCapture()
+            chunkDump?.event(
+                "input",
+                "${_state.value.selectedInput?.displayName ?: "default"} routed=${nativeEngine.captureRoutedDeviceId()} " +
+                    "sr=$actualSr preset=${if (astConfig.aecEnabled) "voice_comm" else "unprocessed"}",
+            )
         }
-        if (!captureManager.start(deviceId, aecEnabled = astConfig.aecEnabled || leRoute != null)) {
-            log("[ERROR] captureManager.start failed")
-            leAudioRoute.exit()
-            return
-        }
-        val actualSr = nativeEngine.actualSampleRateCapture()
         log("Capture actual sample rate: $actualSr Hz")
-        // Session record: which mic and how it actually opened (2026-12-01).
-        chunkDump?.event(
-            "input",
-            "${_state.value.selectedInput?.displayName ?: "default"} routed=${nativeEngine.captureRoutedDeviceId()} " +
-                "sr=$actualSr preset=${if (astConfig.aecEnabled || leRoute != null) "voice_comm" else "unprocessed"}" +
-                (leRoute?.let { " le=[$it]" } ?: ""),
-        )
         p.setCaptureSampleRate(actualSr)
         p.setTtsPlayingRef(ttsPlaying)
         // Apply current full-duplex flag before start so the first audio
@@ -745,6 +759,7 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
         stopEchoDataset()
         pipeline?.stop()
         captureManager.stop()
+        leRecorder.stop()
         if (leAudioRoute.active) {
             leAudioRoute.exit()
             ttsPlayer.setPreferredOutput(null)
