@@ -255,7 +255,7 @@ Rama `experimento/le-audio-2026-12-01` (commits f0a2437, 5b37af6, d5cf792). Sesi
 - **Ninguna voz ajena se coló:** podcast en español e inglés, hasta al 100 %, ~80 s de silencio en cada uno: 0 frases traducidas que no fueran de Abraham. En toda la sesión, 5 bloqueos + 3 debajo del umbral, todos fragmentos de 1.5–2.7 s. Los audífonos filtran casi todo antes del filtro de voz.
 - **Sin eco** de la propia voz de la app.
 - **Limitación:** con ruido alto la voz de Abraham también llega degradada ("yo dije faceum", "río ambiente", "subir instinto… lemas"); tuvo que casi gritar. Al bajar el ruido mejoró de inmediato. Con ruido moderado, bien.
-- Pendiente: si la traducción se oye en la bocina del teléfono con ruido alto.
+- La traducción **sí se oye** en la bocina del teléfono con el ruido alto (Abraham, 4-dic).
 
 **Plan gradual (Abraham, 4-dic):**
 1. **Modo 4** (d5cf792): `VOICE_RECOGNITION` en lugar de `VOICE_COMMUNICATION`, para no sumar la supresión de ruido de Android a la de los audífonos. La sesión registra qué efectos aplica Android (`fx=[NS=… AEC=… AGC=…]`). Comparar con el modo 2 con el mismo ruido alto.
@@ -263,3 +263,27 @@ Rama `experimento/le-audio-2026-12-01` (commits f0a2437, 5b37af6, d5cf792). Sesi
 3. Evaluar ajustes en el reconocedor (Moonshine) o darle más contexto a Haiku para inferir y componer frases dañadas.
 
 Reserva: ModMic Wireless (camino A) si el ruido fuerte del trabajo es constante.
+
+### Rondas comparativas 4-dic (modo 2 vs modo 4 vs ModMic)
+
+Mismas 6 frases leídas a volumen normal ("Ahorita voy, déjame terminar esto", "¿Dónde dejaste las cajas del pedido de hoy?", "Sí, ya lo revisé y está bien", "Necesito que me ayudes a mover la mesa", "Ok, gracias", "Mañana llego como a las siete y media"). Ruido = podcast en español al 100 % en la JBL conectada a la PC, a 1–2 m.
+
+| Ronda | Mic / modo | Ruido | Resultado |
+|---|---|---|---|
+| A | Audífonos, modo 2 (`NS=on AEC=on`) | No | 3 exactas, 1 a medias, 2 bloqueadas (sim 0.37–0.57) |
+| B | Audífonos, modo 4 `VOICE_RECOGNITION` (`NS=off AEC=off`) | No | 3 exactas, 1 bien, 1 cambia el sentido, 1 perdida; sim más alta en frases largas (0.68/0.71); satura (0.1–0.24 % de muestras al tope, +4–5 dB); el eco de la bocina llega al mic y el filtro de voz lo bloquea |
+| B2 | Audífonos, modo 4 | 100 % | 1 de 6; fragmentos de 12 s (el ruido no deja oír silencio) |
+| A2 | Audífonos, modo 2 | 100 % | 1 exacta, 1 inventada, **1 con contenido del podcast colado**, 2 bloqueadas |
+| M | ModMic con cable (referencia) | 100 % | 0 limpias, 2 mezcladas con el podcast, 9 bloqueadas; **el conector se desconectó solo** a mitad |
+
+Conclusiones:
+- **Modo 4 descartado:** la supresión de ruido de Android no sobra; sin ella el ruido llega y el eco también. Se queda el modo 2.
+- **Con ruido al 100 % y voz normal falla cualquier micrófono** (el ModMic igual o peor): el detector de voz no oye silencio y junta la frase con la otra voz en bloques de 7–12 s; el filtro de voz los bloquea o pasan mezclados.
+- **No fue regresión:** misma configuración (perfil de voz 5 muestras/27.7 s, AEC3 380 ms, modo 2) y misma calidad de audio (~55 dB voz/fondo en fragmentos que pasan, igual que la prueba buena). En la prueba buena el ruido al 100 % se cortaba **mientras Abraham estaba callado** (80–90 s sin fragmentos), pero al hablar encima "prácticamente gritó"; hoy leyó a volumen normal.
+- **Nuevo riesgo:** al hablar, los audífonos abren el paso y entra la otra voz mezclada (podcast colado en A2).
+- Fuera de la app, en el camino USB la voz salió por los audífonos: sólo el camino LE fija la salida a la bocina.
+
+### Plan acordado (Abraham, 4-dic)
+
+1. **Ajustar el sistema para el mic de los audífonos:** voz lo más clara y limpia posible aprovechando todas las capas (audífonos, Android NS/AEC, AEC3, detector de voz y cortador, umbral de volumen, filtro de voz CAM++, Haiku). Ganar latencia si se puede. Candidatos: volver a registrar la voz con los audífonos (E009); ajustar AEC3 al retraso de la bocina del teléfono; revisar cortes largos con voz encima; ronda a ruido realista (tienda/bodega, sin voces claras).
+2. **Después:** resolver la voz en la JBL (segundo dispositivo u otra vía).
