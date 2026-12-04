@@ -261,6 +261,13 @@ class TtsAudioPlayer(
         t.addOnRoutingChangedListener({ r ->
             val d = r.routedDevice
             onRouteChanged?.invoke(if (d == null) "none" else "${d.productName} [type ${d.type}] (id=${d.id})")
+            // Experiment 2026-12-04: with the LE Audio earbuds as the mic Android moves the voice to the earbuds
+            // ~1.6 s after each start (type 26). Re-apply the pinned output when it drifts.
+            val want = preferredOutput
+            if (want != null && d != null && d.id != want.id) {
+                val ok = (r as AudioTrack).setPreferredDevice(want)
+                onRouteChanged?.invoke("re-pin -> ${want.productName} [type ${want.type}] ok=$ok")
+            }
         }, null)
         t.play()
         track = t
@@ -453,8 +460,17 @@ class TtsAudioPlayer(
         var lowIndex = 0
         var lastHead = -1L
         var lastHeadMoveNs = System.nanoTime()
+        val noiseRnd = java.util.Random(7)
         fun fillLow() {
             val a = screenOffAmplitude.toDouble()
+            // Experiment 2026-12-04: the phone's own speaker cannot play 20 Hz cleanly and turns this tone into an
+            // audible buzz. With the voice pinned to the built-in speaker, write soft noise of the same peak
+            // instead (MIUI only needs a non-tiny peak, E013).
+            if (preferredOutput?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                val amp = a.toInt().coerceAtLeast(1)
+                for (i in lowTone.indices) lowTone[i] = (noiseRnd.nextInt(2 * amp + 1) - amp).toShort()
+                return
+            }
             for (i in lowTone.indices) {
                 lowTone[i] = (a * kotlin.math.sin(2 * Math.PI * ((lowIndex + i) % lowPeriod) / lowPeriod)).toInt().toShort()
             }

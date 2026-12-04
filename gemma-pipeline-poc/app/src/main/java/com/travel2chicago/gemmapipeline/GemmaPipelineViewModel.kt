@@ -633,8 +633,15 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
         val leRoute = leAudioRoute.enterIfLeAudio(_state.value.selectedInput?.info, leMode)
         val actualSr: Int
         if (leRoute != null) {
-            ttsPlayer.setPreferredOutput(_state.value.selectedOutput?.info)
-            log("LE Audio input: $leRoute; voice pinned to ${_state.value.selectedOutput?.displayName}")
+            // 2026-12-04: the JBL cannot play while LE Audio streams (AOSP "LEA is active"), so the voice goes to
+            // the phone's own loudspeaker, never the earpiece or the earbuds.
+            val am = getApplication<Application>().getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            val speaker = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            ttsPlayer.setPreferredOutput(speaker ?: _state.value.selectedOutput?.info)
+            val vol = "${am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)}/${am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)}"
+            log("LE Audio input: $leRoute; voice pinned to ${speaker?.productName ?: _state.value.selectedOutput?.displayName} (built-in speaker), media volume $vol")
+            chunkDump?.event("voice_pin", "speaker=${speaker != null} media_volume=$vol")
             leRecorder.onStats = { msg -> log("LE rec $msg"); chunkDump?.event("rec_stats", msg) }
             val rec = leRecorder.start(leAudioRoute.source, _state.value.selectedInput?.info)
             if (rec == null) {
