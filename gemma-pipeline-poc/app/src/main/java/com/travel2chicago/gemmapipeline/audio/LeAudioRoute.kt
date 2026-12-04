@@ -19,6 +19,8 @@ private const val TAG = "LeAudioRoute"
  *   1 = MODE_IN_COMMUNICATION + setCommunicationDevice(BLE) + VOICE_COMMUNICATION
  *   2 = MODE_NORMAL           + setCommunicationDevice(BLE) + VOICE_COMMUNICATION
  *   3 = MODE_NORMAL, no communication device             + MIC + setPreferredDevice (the official guide)
+ *   4 = MODE_NORMAL           + setCommunicationDevice(BLE) + VOICE_RECOGNITION (2026-12-04: the earbuds already
+ *       suppress noise; this asks Android not to add its own call-style noise suppression on top)
  * Any other input (the USB headset) leaves the audio mode untouched.
  */
 class LeAudioRoute(context: Context) {
@@ -46,10 +48,14 @@ class LeAudioRoute(context: Context) {
         } else {
             false
         }
-        source = if (mode == 3) MediaRecorder.AudioSource.MIC else MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        source = when (mode) {
+            3 -> MediaRecorder.AudioSource.MIC
+            4 -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+            else -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        }
         active = true
         val msg = "exp_mode=$mode audioMode ${modeName(prevMode)}->${modeName(audioManager.mode)} commDevice=$commSet " +
-            "source=${if (source == MediaRecorder.AudioSource.MIC) "MIC" else "VOICE_COMMUNICATION"}"
+            "source=${sourceName(source)}"
         Log.i(TAG, "enter: $msg")
         return msg
     }
@@ -61,6 +67,13 @@ class LeAudioRoute(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { audioManager.clearCommunicationDevice() }
         audioManager.mode = AudioManager.MODE_NORMAL
         Log.i(TAG, "exit: mode -> ${modeName(audioManager.mode)}")
+    }
+
+    private fun sourceName(src: Int) = when (src) {
+        MediaRecorder.AudioSource.MIC -> "MIC"
+        MediaRecorder.AudioSource.VOICE_RECOGNITION -> "VOICE_RECOGNITION"
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION -> "VOICE_COMMUNICATION"
+        else -> "SOURCE_$src"
     }
 
     private fun modeName(m: Int) = when (m) {

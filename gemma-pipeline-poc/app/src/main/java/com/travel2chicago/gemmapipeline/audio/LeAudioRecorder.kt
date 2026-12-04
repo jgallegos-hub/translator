@@ -46,9 +46,26 @@ class LeAudioRecorder(
         running = true
         thread = Thread({ loop(r) }, "LeAudioRecorder").apply { start() }
         val desc = "source=$source pref=$pref routed=${r.routedDevice?.let { describe(it) }} sr=${r.sampleRate} " +
-            "recState=${r.recordingState}"
+            "recState=${r.recordingState} fx=[${preProcessings(r)}]"
         Log.i(TAG, "start: $desc")
         return desc
+    }
+
+    /** Android's own pre-processing on this recording: NS/AEC/AGC, "on" when the platform already enabled it. */
+    private fun preProcessings(r: AudioRecord): String {
+        val id = r.audioSessionId
+        fun probe(name: String, avail: Boolean, make: () -> android.media.audiofx.AudioEffect?): String {
+            if (!avail) return "$name=n/a"
+            val fx = runCatching { make() }.getOrNull() ?: return "$name=?"
+            val on = runCatching { fx.enabled }.getOrDefault(false)
+            fx.release()
+            return "$name=${if (on) "on" else "off"}"
+        }
+        return listOf(
+            probe("NS", android.media.audiofx.NoiseSuppressor.isAvailable()) { android.media.audiofx.NoiseSuppressor.create(id) },
+            probe("AEC", android.media.audiofx.AcousticEchoCanceler.isAvailable()) { android.media.audiofx.AcousticEchoCanceler.create(id) },
+            probe("AGC", android.media.audiofx.AutomaticGainControl.isAvailable()) { android.media.audiofx.AutomaticGainControl.create(id) },
+        ).joinToString(" ")
     }
 
     private fun loop(r: AudioRecord) {
