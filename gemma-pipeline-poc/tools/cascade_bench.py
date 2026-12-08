@@ -7,23 +7,24 @@ Writes one row per WAV with each model's transcript and wall-clock time, so
 transcripts can be compared against references (WER) and checked for
 hallucinations/loops on short chunks.
 """
+from __future__ import annotations
+
 import csv
 import os
 import sys
 import time
 from pathlib import Path
 
-from moonshine_voice import download as dl
-from moonshine_voice.transcriber import ModelArch, Transcriber
-from moonshine_voice.utils import load_wav_file
-
-MODELS = {
-    "small": ModelArch.SMALL_STREAMING,
-    "tiny": ModelArch.TINY_STREAMING,
-}
+# moonshine_voice is imported inside the ASR functions so `wer` runs on a plain Python (no venv).
 
 
 def load_models(language: str = "es", keyterms: list[str] | None = None) -> dict:
+    from moonshine_voice import download as dl
+    from moonshine_voice.transcriber import ModelArch, Transcriber
+    MODELS = {
+        "small": ModelArch.SMALL_STREAMING,
+        "tiny": ModelArch.TINY_STREAMING,
+    }
     out = {}
     for name, arch in MODELS.items():
         info = dl.find_model_info(language, arch)
@@ -45,6 +46,7 @@ def transcribe(t: Transcriber, audio, sr) -> tuple[str, float]:
 
 
 def run_asr(folder: Path, out_csv: Path, keyterms: list[str] | None = None) -> None:
+    from moonshine_voice.utils import load_wav_file
     models = load_models(keyterms=keyterms)
     wavs = sorted(folder.rglob("*.wav"))
     with out_csv.open("w", newline="", encoding="utf-8") as f:
