@@ -58,6 +58,28 @@ export function availableLayers(kind: "user" | "trade" | "place"): string[] {
   }
 }
 
+/**
+ * Words the cloud recognizer should favour for this profile (2026-12-08, AssemblyAI `keyterms_prompt`): the user's
+ * name, the people he talks to, his city and the trade's terms. At most 100 terms of up to 50 characters.
+ */
+export function asrKeyterms(p: Profile): string[] {
+  const u = readLayer<UserLayer>("user", p.user);
+  const t = readLayer<TradeLayer>("trade", p.trade);
+  const raw = [
+    u?.name, u?.city, ...(u?.names ?? []).map((n) => n.name),
+    ...(t?.misheard ?? []).map((m) => m.term.replace(/\s*\(.*?\)\s*/g, " ")),
+  ];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of raw) {
+    const term = (r ?? "").trim();
+    if (!term || term.length > 50 || seen.has(term.toLowerCase())) continue;
+    seen.add(term.toLowerCase());
+    out.push(term);
+  }
+  return out.slice(0, 100);
+}
+
 /** Abraham's profile when it is deployed, else the public example. */
 export const DEFAULT_PROFILE: Profile = {
   user: availableLayers("user").includes("abraham") ? "abraham" : "example",

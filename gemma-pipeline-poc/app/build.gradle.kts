@@ -122,6 +122,9 @@ dependencies {
     // through Play services). Terms require Google attribution in the UI.
     implementation("com.google.mlkit:translate:17.0.3")
 
+    // WebSocket client for cloud realtime ASR (AssemblyAI, 2026-12-08 experiment).
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303") // real org.json: the android.jar stub returns nulls
     testImplementation(libs.mockk)

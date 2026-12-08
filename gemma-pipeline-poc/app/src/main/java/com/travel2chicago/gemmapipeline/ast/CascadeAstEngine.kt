@@ -1,6 +1,7 @@
 package com.travel2chicago.gemmapipeline.ast
 
 import android.util.Log
+import com.travel2chicago.gemmapipeline.asr.AsrLine
 import com.travel2chicago.gemmapipeline.asr.MoonshineAsr
 import com.travel2chicago.gemmapipeline.mt.TextTranslator
 import kotlinx.coroutines.async
@@ -43,6 +44,8 @@ class CascadeAstEngine(
     private val chunkDump: () -> ChunkDump? = { null },
     /** Speaker gate in shadow mode: scored in parallel with ASR, logged, never blocks (2026-11-10). */
     private val speakerShadow: () -> com.travel2chicago.gemmapipeline.gate.SpeakerShadow? = { null },
+    /** Cloud realtime ASR (2026-12-08): its final turn for the chunk replaces Moonshine; none -> Moonshine. */
+    private val cloudAsr: () -> com.travel2chicago.gemmapipeline.asr.CloudStreamingAsr? = { null },
 ) : GemmaAstEngine {
 
     override val isLoaded: Boolean = true
@@ -66,7 +69,17 @@ class CascadeAstEngine(
         val speaker = shadow?.let { sh ->
             async(kotlinx.coroutines.Dispatchers.Default) { sh.observe(samples, ttsActive) }
         }
-        val lines = asr.transcribe(samples)
+        val cloud = cloudAsr()
+        val ct = cloud?.await(samples)
+        val asrSource: String
+        val lines = if (ct != null) {
+            asrSource = "cloud(wait=${ct.waitMs})"
+            if (ct.text.isEmpty()) emptyList()
+            else listOf(AsrLine(ct.text, 0f, samples.size / 16_000f, spanRms(samples, ct.words)))
+        } else {
+            asrSource = if (cloud != null) "moonshine-fallback" else "moonshine"
+            asr.transcribe(samples)
+        }
         val asrMs = (System.nanoTime() - t0) / 1_000_000
         val verdict = speaker?.await()
         val enforce = shadow?.enforce == true
@@ -85,8 +98,13 @@ class CascadeAstEngine(
             return@coroutineScope AstResult("", asrMs, backendUsed)
         }
         val verified = enforce && verdict != null
+        val verifiedVoice = verified && cloud != null
         val gate = when {
             !ttsActive -> lineRmsThreshold
+            // 2026-12-08 round asr2: with the earbuds mic and the voice on the phone speaker, the strict gates
+            // (tuned for Moonshine + JBL echo) dropped two real phrases (rms 2981 / 2658 < 3000) that the
+            // speaker gate had already verified as Abraham. Echo is Eric's voice, which that gate rejects.
+            verifiedVoice -> lineRmsThreshold
             isEchoConverging() -> convergingLineRmsThreshold
             else -> strictLineRmsThreshold
         }
@@ -101,7 +119,7 @@ class CascadeAstEngine(
         val chunkMs = samples.size * 1000L / 16_000
         val lineInfo = lines.map { "${"%.0f".format(it.rms)}:${it.text}" }
         if (spanish.isEmpty()) {
-            Log.i(TAG, "CASCADE asrMs=$asrMs empty transcript (lines=${lines.size}) — nothing to translate $spk")
+            Log.i(TAG, "CASCADE asr=$asrSource asrMs=$asrMs empty transcript (lines=${lines.size}) — nothing to translate $spk")
             chunkDump()?.record(wavBytes, chunkMs, ttsActive, gate, lineInfo, "", "",
                 if (lines.isEmpty()) "no_speech" else "below_gate", verdict?.similarity, ChunkDump.Timing(asrMs))
             return@coroutineScope AstResult("", asrMs, backendUsed)
@@ -135,7 +153,7 @@ class CascadeAstEngine(
         val mtUsed = (mt as? com.travel2chicago.gemmapipeline.mt.FallbackTranslator)?.lastUsed ?: mt.name
         Log.i(
             TAG,
-            "CASCADE mt=$mtUsed words=$words asrMs=$asrMs mtFirstMs=$mtFirstMs totalMs=$totalMs " +
+            "CASCADE asr=$asrSource mt=$mtUsed words=$words asrMs=$asrMs mtFirstMs=$mtFirstMs totalMs=$totalMs " +
                 "lineRms=${kept.joinToString(",") { "%.0f".format(it.rms) }} $spk verified=$verified es='$spanish' en='$english'",
         )
         chunkDump()?.record(wavBytes, chunkMs, ttsActive, gate, lineInfo, spanish, english,
@@ -173,6 +191,21 @@ class CascadeAstEngine(
             val core = cap.trimEnd('"', '\'', '»', ')')
             return if (core.isNotEmpty() && core.last() in TERMINATORS) cap else "$cap."
         }
+    }
+
+    /** RMS over the spoken span (first word start .. last word end), like Moonshine's per-line RMS that the
+     *  echo-residue gate was tuned on; the whole chunk if the word times don't fit it. */
+    private fun spanRms(samples: ShortArray, words: List<Pair<Long, Long>>): Double {
+        var a = 0; var b = samples.size
+        if (words.isNotEmpty()) {
+            val s0 = (words.first().first * 16).toInt()
+            val s1 = (words.last().second * 16).toInt()
+            if (s0 >= 0 && s1 > s0 && s1 <= samples.size + 8_000) { a = s0; b = minOf(s1, samples.size) }
+        }
+        if (b <= a) return 0.0
+        var sum = 0.0
+        for (i in a until b) { val v = samples[i].toDouble(); sum += v * v }
+        return kotlin.math.sqrt(sum / (b - a))
     }
 
     /** ASR and translator are owned by the ViewModel (reused across router restarts). */

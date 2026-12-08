@@ -61,6 +61,9 @@ class AudioChunker(
 
     val isCollecting: Boolean get() = collecting
 
+    /** The running chunk's frames so far (pre-roll included); for streaming ASR at speech onset. */
+    fun collectedFrames(): List<ShortArray> = chunkFrames.toList()
+
     /** Samples currently buffered in the running chunk (0 if not collecting). */
     val currentSampleCount: Int get() = chunkSampleCount
 

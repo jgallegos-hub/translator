@@ -365,6 +365,7 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
         // are lost; that's an accepted trade-off here.
         ttsRouter?.cancel()
         router?.cancel()
+        cloudAsr?.close()
         stopEchoDataset()
         pipeline?.stop()
         captureManager.stop()
@@ -679,6 +680,7 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
                 log("WebRTC AEC attached to player + pipeline")
             }
         }
+        p.setCloudAsr(ensureCloudAsr())
         p.start(viewModelScope)
 
         val r = buildAstRouter(g)
@@ -1235,6 +1237,7 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
                 isEchoConverging = { ttsPlayer.spokenMs < astConfig.echoConvergedAfterSpeechMs },
                 chunkDump = { chunkDump },
                 speakerShadow = { speakerShadow },
+                cloudAsr = { cloudAsr },
             )
             cfg = astConfig.copy(useOfficialAstPrompt = false, skipNonSpanish = false, eagerSentenceEmit = true)
         } else {
@@ -1252,6 +1255,38 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
      * Cascade A/B selector. Loads Moonshine (and ML Kit's es->en model, a
      * one-time ~30 MB download) on first use, then rebuilds the router.
      */
+    /** Cloud realtime ASR (AssemblyAI via the relay's /asr-token, 2026-12-08 experiment). */
+    @Volatile private var cloudAsr: com.travel2chicago.gemmapipeline.asr.CloudStreamingAsr? = null
+
+    /** On for the online modes unless `<externalFiles>/asr_mode.txt` says "moonshine" (A/B switch, read at Start).
+     *  Uses the relay url + app token from server.json (pushed by adb, never in the APK). */
+    private fun ensureCloudAsr(): com.travel2chicago.gemmapipeline.asr.CloudStreamingAsr? {
+        val mode = astConfig.translationEngine
+        val online = mode == com.travel2chicago.gemmapipeline.ast.TranslationEngine.SERVER_VOICE ||
+            mode == com.travel2chicago.gemmapipeline.ast.TranslationEngine.CASCADE_ONLINE
+        val choice = runCatching {
+            File(getApplication<Application>().getExternalFilesDir(null), "asr_mode.txt").readText().trim().lowercase()
+        }.getOrDefault("cloud")
+        if (!online || choice == "moonshine") {
+            cloudAsr?.close(); cloudAsr = null
+            log("ASR: Moonshine (on device)${if (online) " — asr_mode.txt=moonshine" else ""}")
+            chunkDump?.event("asr", "moonshine")
+            return null
+        }
+        cloudAsr?.let { return it }
+        return runCatching {
+            val json = org.json.JSONObject(File(com.travel2chicago.gemmapipeline.mt.ServerVoiceTranslator.CONFIG_PATH).readText())
+            com.travel2chicago.gemmapipeline.asr.CloudStreamingAsr(
+                json.getString("url").trimEnd('/'), json.getString("token"), placeProvider = { _state.value.place },
+            ).also {
+                it.warmUp()
+                cloudAsr = it
+                log("ASR: AssemblyAI cloud (Moonshine fallback)")
+                chunkDump?.event("asr", "cloud")
+            }
+        }.onFailure { log("[WARN] cloud ASR unavailable (${it.message}) — Moonshine") }.getOrNull()
+    }
+
     /** Diagnostics (see [com.travel2chicago.gemmapipeline.ast.ChunkDump]); off unless enabled by adb. */
     @Volatile private var chunkDump: com.travel2chicago.gemmapipeline.ast.ChunkDump? = null
 

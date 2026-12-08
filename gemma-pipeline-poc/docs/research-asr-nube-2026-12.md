@@ -108,3 +108,23 @@ El WER de la nube está inflado porque escriben números con dígitos ("40", "6:
 Latencia esperada del paso 1: igual a hoy en frases típicas (±50–100 ms) y mejor en frases largas y más pareja, porque transcribe mientras hablas. La espera de 0.5 s de silencio no cambia. El riesgo es la señal móvil; para eso queda Moonshine de respaldo.
 
 Los audios, las transcripciones y las marcas se quedan en `tools/logs/asr_cloud/` (ignorado por git).
+
+## Integración en la app (8-dic)
+
+Rama `experimento/asr-nube-2026-12-08` (sobre el modo 2 de LE Audio); respaldo `tools/logs/respaldos/app-le-audio-modo2-2026-12-04.apk`.
+
+- **Relay v19:** `POST /asr-token` con el token de la app → token temporal de AssemblyAI (600 s, de un solo uso) + keyterms del perfil (`asrKeyterms` en `backend/shared/interpreter_prompt.ts`: nombre, personas, ciudad y términos del oficio; máx. 100). La clave queda como secreto de Fly.
+- **App:** `asr/CloudStreamingAsr.kt` (WebSocket con OkHttp). El pipeline del VAD le pasa cada fragmento de 32 ms: al empezar la voz abre sesión (`assemblyai-stt-3-7-realtime-agent`, `mode=manual`, `voice_focus=near-field`, `language_codes=["es"]`) y manda el pre-roll; mientras conecta guarda el audio. Al emitir cada fragmento manda `ForceEndpoint`; el motor espera ese turno por una clave del PCM. Sin texto en 2.5 s, error o sin señal → Moonshine con el mismo audio. Sesión cerrada tras 15 s sin voz; el siguiente token se pide por adelantado.
+- Sin cambios: filtro RMS del router, filtro de voz CAM++, Haiku con perfil, Eric.
+
+| Ronda | Condición | Fragmentos con voz | Por la nube | Espera del texto final | Total hasta audio |
+|---|---|---|---|---|---|
+| asr1_casa | sin ruido | 12 | 12 | ~125 ms (103–260) | 0.56–1.35 s |
+| asr2_ruido | podcast inglés y español, subiendo hasta muy alto | 42 | 42 | ~130 ms (56–356) | 0.67–1.35 s (2 lentos por Haiku) |
+
+- El ruido no cambió la espera ni metió texto inventado; slang, groserías, frases de 16–18 palabras y UPS/fan coil walls correctos. CRAC → "cracks", CRAH → "CRAS" (Eric los pronuncia igual).
+- Sesiones abren en 135–250 ms sin perder audio.
+- **Problema:** 2 frases dichas mientras Eric hablaba se descartaron por el filtro estricto de eco (umbral 3000, rms 2981 y 2658), aunque el filtro de voz confirmó que era Abraham. Ese umbral se ajustó con Moonshine + JBL. **Arreglo (sin probar):** con la nube, si el filtro de voz verifica, se usa el filtro normal (1800).
+- La energía por palabra (tiempos de palabra de AssemblyAI) no se aplica: siempre cae a la del fragmento completo. Log agregado para revisarlo.
+
+**Siguiente:** ronda 3 con frases encimadas sobre Eric y ruido alto; revisar tiempos de palabra; costo real por turno (tiempo de sesión abierta).

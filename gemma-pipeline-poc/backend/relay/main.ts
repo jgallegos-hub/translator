@@ -8,11 +8,13 @@
 //   response: application/octet-stream of frames  [type u8][length u32 BE][payload]
 //     1 = clause text (UTF-8)   2 = audio, PCM s16le 24 kHz mono   3 = end (JSON stats)
 //     4 = error (UTF-8)
+// POST /asr-token { "profile": {...} } (x-app-token) -> { "token", "expires_in", "keyterms": [...] }
+//   a short-lived AssemblyAI streaming token, so the app streams audio straight to AssemblyAI without holding the key.
 // GET /health -> "ok" (warm-up / liveness)
-// Env: ANTHROPIC_API_KEY, ELEVENLABS_API_KEY, APP_TOKEN, VOICE_ID (default Eric),
+// Env: ANTHROPIC_API_KEY, ELEVENLABS_API_KEY, ASSEMBLYAI_API_KEY, APP_TOKEN, VOICE_ID (default Eric),
 //      TTS_MODEL (default eleven_flash_v2_5), PORT (default 8080).
 import Anthropic from "npm:@anthropic-ai/sdk@0.131.0";
-import { availableLayers, buildSystem, DEFAULT_PROFILE, type Profile } from "../shared/interpreter_prompt.ts";
+import { asrKeyterms, availableLayers, buildSystem, DEFAULT_PROFILE, type Profile } from "../shared/interpreter_prompt.ts";
 
 // Profiles (2026-11-28): the app sends the place it is in (work / store / home); user and trade default to the
 // deployed profile. Each combo's prompt is built once and cached; recently used combos are kept warm.
@@ -50,6 +52,28 @@ const TTS_SPEED = Number(Deno.env.get("TTS_SPEED") ?? "0.9");
 const SENTENCE_PAUSE = new Uint8Array(2 * Math.round(24_000 * 0.2)); // 200 ms of PCM s16le silence
 const ELEVEN_KEY = Deno.env.get("ELEVENLABS_API_KEY") ?? "";
 const APP_TOKEN = Deno.env.get("APP_TOKEN") ?? "";
+const ASSEMBLYAI_KEY = Deno.env.get("ASSEMBLYAI_API_KEY") ?? "";
+/** How long the app may take to *open* a session with the token (AssemblyAI max 600 s). */
+const ASR_TOKEN_TTL_S = 600;
+
+async function asrToken(profile: Profile): Promise<Response> {
+  if (!ASSEMBLYAI_KEY) return new Response("asr not configured", { status: 503 });
+  // Same call the bench verified (tools/asr_cloud_bench.ts, 2026-12-08).
+  const r = await fetch("https://token.assemblyai.com/v1/token", {
+    method: "POST",
+    headers: { Authorization: ASSEMBLYAI_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ product: "streaming", expires_in_seconds: ASR_TOKEN_TTL_S }),
+  });
+  if (!r.ok) {
+    console.error("asr token failed", r.status, (await r.text()).slice(0, 200));
+    return new Response(`asr token HTTP ${r.status}`, { status: 502 });
+  }
+  const { token } = await r.json() as { token: string };
+  return Response.json(
+    { token, expires_in: ASR_TOKEN_TTL_S, keyterms: asrKeyterms(profile) },
+    { headers: { "cache-control": "no-store" } },
+  );
+}
 
 /** Diagnostics only: when set, every reply is also saved as a WAV there (contains no secrets,
  *  but it is the translated speech — keep the folder out of git). */
@@ -298,6 +322,11 @@ Deno.serve({ port: Number(Deno.env.get("PORT") ?? 8080), hostname: "0.0.0.0" }, 
       return new Response(`warm ${await warm()} ms`);
     }
     return new Response("ok");
+  }
+  if (req.method === "POST" && url.pathname === "/asr-token") {
+    if (!sameToken(req.headers.get("x-app-token") ?? "", APP_TOKEN)) return new Response("unauthorized", { status: 401 });
+    const body = await req.json().catch(() => ({})) as { profile?: unknown };
+    return await asrToken(resolveProfile(body.profile));
   }
   if (req.method !== "POST" || url.pathname !== "/speak") return new Response("not found", { status: 404 });
   if (!sameToken(req.headers.get("x-app-token") ?? "", APP_TOKEN)) return new Response("unauthorized", { status: 401 });

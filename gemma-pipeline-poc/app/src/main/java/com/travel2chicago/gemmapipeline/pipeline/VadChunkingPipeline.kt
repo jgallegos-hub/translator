@@ -124,6 +124,20 @@ class VadChunkingPipeline(
      *  pre-AEC) para el dataset de eco. Se graba aunque el VAD esté muteado. */
     @Volatile private var datasetRecorder: EchoDatasetRecorder? = null
 
+    /** Cloud realtime ASR (2026-12-08): streamed every frame while a session is open, told when a chunk ends. */
+    @Volatile private var cloudAsr: com.travel2chicago.gemmapipeline.asr.CloudStreamingAsr? = null
+
+    fun setCloudAsr(asr: com.travel2chicago.gemmapipeline.asr.CloudStreamingAsr?) {
+        cloudAsr = asr
+        Log.i(TAG, "setCloudAsr: ${if (asr == null) "off" else "on"}")
+    }
+
+    /** Every emitted chunk goes through here, so the cloud ASR closes its turn before the router sees it. */
+    private fun emitChunk(chunk: AudioEvent.ChunkReady) {
+        cloudAsr?.endpoint(chunk.samples)
+        bus.emit(chunk)
+    }
+
     fun setDatasetRecorder(recorder: EchoDatasetRecorder?) {
         datasetRecorder = recorder
     }
@@ -234,7 +248,7 @@ class VadChunkingPipeline(
         job = null
         // Force-emit any in-flight chunk so the user can hear it.
         val tail = chunker.flush()
-        if (tail != null) bus.emit(tail)
+        if (tail != null) emitChunk(tail)
         Log.i(TAG, "Pipeline stopped")
     }
 
@@ -375,13 +389,19 @@ class VadChunkingPipeline(
                 bus.emit(transition)
             }
 
+            val wasCollecting = currentChunker.isCollecting
             val chunk = currentChunker.feed(
                 frame, currentProcessor.state,
                 speechProb = currentProcessor.lastProbability,
                 vadThreshold = vadConfig.threshold,
             )
+            cloudAsr?.let { cloud ->
+                val started = !wasCollecting && currentChunker.isCollecting
+                cloud.onFrame(frame, currentChunker.isCollecting, started,
+                    if (started) currentChunker.collectedFrames() else null)
+            }
             if (chunk != null) {
-                bus.emit(chunk)
+                emitChunk(chunk)
             }
         }
     }
@@ -411,7 +431,7 @@ class VadChunkingPipeline(
                 val flushed = currentChunker.flush()
                 if (flushed != null) {
                     Log.i(TAG, "Mute edge: flushed in-flight chunk (${flushed.samples.size} samples)")
-                    bus.emit(flushed)
+                    emitChunk(flushed)
                 }
             } else {
                 Log.i(TAG, "Mute edge: discarded partial chunk ($sampleCount samples < minChunk)")
