@@ -121,6 +121,7 @@ Rama `experimento/asr-nube-2026-12-08` (sobre el modo 2 de LE Audio); respaldo `
 |---|---|---|---|---|---|
 | asr1_casa | sin ruido | 12 | 12 | ~125 ms (103–260) | 0.56–1.35 s |
 | asr2_ruido | podcast inglés y español, subiendo hasta muy alto | 42 | 42 | ~130 ms (56–356) | 0.67–1.35 s (2 lentos por Haiku) |
+| asr3_ruido (10-dic) | música + voz en español, subiendo; 6 frases encimadas sobre Eric | 20 | 20 | ~145 ms (64–330) | 0.79–1.64 s |
 
 - El ruido no cambió la espera ni metió texto inventado; slang, groserías, frases de 16–18 palabras y UPS/fan coil walls correctos. CRAC → "cracks", CRAH → "CRAS" (Eric los pronuncia igual).
 - Sesiones abren en 135–250 ms sin perder audio.
@@ -128,3 +129,14 @@ Rama `experimento/asr-nube-2026-12-08` (sobre el modo 2 de LE Audio); respaldo `
 - La energía por palabra (tiempos de palabra de AssemblyAI) no se aplica: siempre cae a la del fragmento completo. Log agregado para revisarlo.
 
 **Siguiente:** ronda 3 con frases encimadas sobre Eric y ruido alto; revisar tiempos de palabra; costo real por turno (tiempo de sesión abierta).
+
+### Ronda 3 (10-dic): hablar encima de Eric
+
+- **Arreglo validado:** 5 de 6 frases dichas mientras Eric hablaba se tradujeron (filtro de voz 0.54–0.69); ninguna la tiró el filtro de eco.
+- La sexta (3 palabras, 1.9 s) la bloqueó el **filtro de voz** (sim 0.31 < 0.40): voz mezclada con Eric en una frase muy corta. Un solo caso; si se repite, bajar el umbral sólo durante la voz de Eric.
+- 2 fragmentos de puro ruido: AssemblyAI devolvió 0 palabras y el router los descartó por energía.
+- Costo: una sesión de ~3.6 min (~$0.03).
+- **Energía por palabra:** los tiempos de palabra de AssemblyAI quedan ~800 ms antes del inicio calculado del fragmento (constante en todos los turnos menos el primero), por eso el cálculo siempre caía al fragmento completo. Impacto bajo (la voz verificada ya no pasa por el filtro estricto); por corregir.
+- Una frase con pausa a la mitad se partió en dos ("el tiempo que dábamos" / "para que yo siguiera hablando"): corte por 500 ms de silencio. Lo atiende el paso 2.
+
+**Paso 1 validado por Abraham (10-dic).** Siguiente: paso 2, traducción conforme se habla con cortes por fin de idea.
