@@ -140,3 +140,12 @@ Rama `experimento/asr-nube-2026-12-08` (sobre el modo 2 de LE Audio); respaldo `
 - Una frase con pausa a la mitad se partió en dos ("el tiempo que dábamos" / "para que yo siguiera hablando"): corte por 500 ms de silencio. Lo atiende el paso 2.
 
 **Paso 1 validado por Abraham (10-dic).** Siguiente: paso 2, traducción conforme se habla con cortes por fin de idea.
+
+### Versión estable de respaldo (10-dic)
+
+Si el paso 2 sale mal, regresar a esto:
+- **Código:** etiqueta git `asr-nube-paso1-estable-2026-12-10` (commit `9dac9fc`; el código de la app es el de `a4304f6`).
+- **APK instalado:** `tools/logs/respaldos/app-asr-nube-paso1-2026-12-10.apk`, sha256 `6ac2f0017c3cab4f…` (verificado idéntico al del teléfono). Reinstalar: `adb install -r <apk>`.
+- **Relay:** Fly v19, imagen `registry.fly.io/traductor-t2c:deployment-01M9BPZ18HB5JKHG9Y2WJ2F598`. Regresar: `fly deploy -a traductor-t2c --image <imagen>`.
+- Configuración en el teléfono: `le_mode.txt` = 2, sin `asr_mode.txt` (nube activa).
+
