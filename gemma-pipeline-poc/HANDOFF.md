@@ -5,7 +5,16 @@
 
 ---
 
-## Tarea: Cierre de sesión (Oct 1, 2026) — solo documentación
+## Tarea: Calibración de hablar encima de Eric (siguiente sesión, después del 11-dic-2026)
+
+Estado: paso 2 (traducción conforme se habla) estable — etiqueta `asr-nube-paso2-estable-2026-12-11`, último commit `0b303d5`, relay Fly v22, APK instalado sha256 `81629e35…`. `chunk_dump` activo en el teléfono (wav por fragmento).
+
+Ronda en vivo 9 (Abraham maneja la app, Claude captura logcat a `tools/logs/live9.log` y analiza):
+- ~15 frases dichas **mientras Eric habla**: largas (5–6), cortas tipo "sí / ok / espérame / no, eso no" (4–5), en voz baja (2–3); más 3 sin Eric para comparar.
+- Si una no sale, Abraham dice "esa no salió" en la siguiente frase.
+- Analizar: similitud de voz con y sin Eric, umbral que deja pasar su voz y tira el eco, por qué la nube a veces devuelve 0 palabras, si el eco de Eric llega como palabras. Propuesta pendiente: umbral ~0.33 sólo con Eric sonando y ≥2 palabras de la nube.
+
+## Tarea anterior: Cierre de sesión (Oct 1, 2026) — solo documentación
 
 No tocar código. Solo actualizar documentación y hacer commit + push.
 
