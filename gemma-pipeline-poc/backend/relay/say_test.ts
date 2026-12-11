@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1.0.13";
-import { hedged, SayFilter, takeClause } from "./say.ts";
+import { SayFilter, hedged, isUnfinished, openEnding, takeClause } from "./say.ts";
 
 const run = (deltas: string[]) => {
   const f = new SayFilter();
@@ -104,4 +104,14 @@ Deno.test({
     const out = await collect(hedged(() => (starts++ === 0 ? failing() : fake(60, ["ok"], log, "second")), 10));
     assertEquals(out, ["ok"]);
   },
+});
+
+Deno.test("unfinished Spanish pieces and open endings (live round 7)", () => {
+  assertEquals(isUnfinished("Por ejemplo, yo no estoy muy de acuerdo"), true);
+  assertEquals(isUnfinished("Espero que bien,"), true);
+  assertEquals(isUnfinished("pero no para la segunda."), false);
+  assertEquals(isUnfinished("¿Quién quiere empezar o empiezo yo?"), false);
+  assertEquals(openEnding("For example, I don't really agree."), "For example, I don't really agree,");
+  assertEquals(openEnding("Who wants to start?"), "Who wants to start?");
+  assertEquals(openEnding("but,"), "but,");
 });

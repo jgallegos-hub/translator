@@ -171,3 +171,9 @@ Si el paso 2 sale mal, regresar a esto:
 - **Código:** etiqueta git `asr-nube-paso2-estable-2026-12-11`.
 - **APK:** el instalado en R7 (sha256 `49a0e4d6…`), respaldado como `tools/logs/respaldos/app-texto-en-vivo-v6-2026-12-11.apk`.
 - **Relay:** Fly v21, imagen `registry.fly.io/traductor-t2c:deployment-01M9KGZFREN01CHBWE9T2Z34C7`.
+
+### Después de la versión estable (11-dic, rondas 8)
+
+- **Arreglos:** el corte por largo nunca deja "de/del" como siguiente palabra ("el día | de hoy" hacía que Haiku dijera "today" dos veces); relay v22 (imagen `deployment-01M9KHYWX5DMY9NZJ5QZEK8VN2`): si el español no cierra con `. ? !`, un punto final del inglés se cambia por coma en el servidor (Haiku lo ignoraba en ~1 de 3 pedazos largos).
+- **R8, con ruido de fondo:** el ruido no produjo traducciones falsas (10 fragmentos tirados por energía, 6 por el filtro de voz, todos con 0 palabras de la nube). Ambos arreglos validados. Se perdieron 2 frases dichas **mientras Eric hablaba**: una con voz verificada (0.42) donde la nube no devolvió palabras, y otra de 6 palabras bloqueada por el filtro de voz (0.37 < 0.40), mismo caso que R3.
+- **Siguiente:** calibrar hablar encima de Eric (similitud de voz y reconocimiento con Eric sonando). Idea pendiente: bajar el umbral a ~0.33 sólo con Eric hablando y ≥2 palabras de la nube.

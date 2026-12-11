@@ -73,6 +73,8 @@ class LiveSegmenter(
         if (end - n < maxRunWords) return null
         for (k in end downTo n + MIN_PIECE_WORDS + 1) {
             if (key(w[k - 1]) in FUNCTION_WORDS) continue
+            // "el día | de hoy" (live round 7): Haiku completed the phrase and then said it again.
+            if (key(w[k]) in ATTACHED_NEXT) continue
             val seg = w.take(k).joinToString(" ")
             return Candidate(turnOrder, seg, w.subList(n, k).joinToString(" "))
         }
@@ -97,6 +99,9 @@ class LiveSegmenter(
         const val MIN_TAIL_WORDS = 2
         const val MIN_COMMA_HEAD_WORDS = 4
         const val MIN_PIECE_WORDS = 3
+
+        /** A length cut is never made right before these: they complete the phrase before them. */
+        private val ATTACHED_NEXT = setOf("de", "del")
 
         /** A length cut never leaves a piece ending on one of these: it would be translated as a broken phrase. */
         private val FUNCTION_WORDS = setOf(

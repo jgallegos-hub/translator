@@ -167,5 +167,13 @@ class LiveSegmenterTest {
         )
         assertEquals("pero que tampoco", rest2)
     }
-}
 
+    @Test
+    fun `a length cut is not made right before de`() {
+        val sent = feed(LiveSegmenter(), 12, listOf(
+            "Espero que se encuentren muy bien el día de hoy porque",
+        ))
+        // "el día | de hoy" is skipped, and "el", "bien", "muy" are function words: the cut lands after "encuentren".
+        assertEquals(listOf("Espero que se encuentren"), sent)
+    }
+}

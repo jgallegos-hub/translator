@@ -35,7 +35,7 @@ function systemFor(p: Profile, verified: boolean): string {
   if (!s) systems.set(k, s = buildSystem(p, verified, TTS_TAGS));
   return s;
 }
-import { hedged, SayFilter, takeClause } from "./say.ts";
+import { hedged, isUnfinished, openEnding, SayFilter, takeClause } from "./say.ts";
 
 const MODEL = "claude-haiku-5-5";
 const MAX_TEXT = 1000;
@@ -244,6 +244,15 @@ async function speak(
     };
     const say = new SayFilter();
     let buf = "";
+    // Unfinished Spanish piece: hold a clause closed by a period until the next one shows it was not the last; the
+    // last one is spoken with a comma instead (see isUnfinished).
+    const unfinished = isUnfinished(text);
+    let held: string | null = null;
+    const emit = (clause: string) => {
+      if (held !== null) { enqueue(held); held = null; }
+      if (unfinished && /\.["'”)]*\s*$/u.test(clause)) held = clause;
+      else enqueue(clause);
+    };
     const onText = (spoken: string) => {
       buf += spoken;
       const meta = metaIndex(buf);
@@ -255,7 +264,7 @@ async function speak(
       let cut: [string, string] | null;
       while ((cut = takeClause(buf)) !== null) {
         if (stats.firstClauseMs === undefined) stats.firstClauseMs = Math.round(performance.now() - t0);
-        enqueue(cut[0]);
+        emit(cut[0]);
         buf = cut[1];
       }
       return false;
@@ -267,7 +276,12 @@ async function speak(
     }
     onText(say.flush());
     if (!say.sawTag) stats.noSayTag = 1;
-    if (buf.trim()) enqueue(buf.trim());
+    if (buf.trim()) emit(buf.trim());
+    if (held !== null) {
+      stats.openedEnd = 1;
+      enqueue(openEnding(held));
+      held = null;
+    }
   } catch (e) {
     await out.write(frame(4, enc.encode(`haiku: ${e instanceof Error ? e.message : String(e)}`)));
   } finally {

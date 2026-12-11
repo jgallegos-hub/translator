@@ -120,3 +120,17 @@ export async function* hedged<T>(
     res = await winner.run.it.next();
   }
 }
+
+/**
+ * True when the Spanish piece stops mid-sentence (no closing . ? ! …): live text sends pieces while the user is
+ * still talking, and the voice must not close the tone there (live round 7, 2026-12-11: Haiku ended 4 of them
+ * with a period despite the prompt).
+ */
+export function isUnfinished(es: string): boolean {
+  return !/[.?!…]["'»”)\s]*$/u.test(es.trim());
+}
+
+/** The English clause with a closing period turned into a comma (open intonation); other endings unchanged. */
+export function openEnding(clause: string): string {
+  return clause.replace(/\.(["'”)]*)\s*$/u, ",$1");
+}
