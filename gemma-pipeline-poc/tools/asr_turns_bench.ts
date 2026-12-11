@@ -118,6 +118,8 @@ function build(phrases: Phrase[], pauseMs: number, gapMs: number): { pcm: Int16A
 }
 
 type TurnEv = { atMs: number; text: string; partials: number; firstPartialMs: number | null };
+/** Every Turn message, for the live-text study (--dump): arrival time, order, end flag, text, words' final flags. */
+const rawTurns: { atMs: number; order: number; eot: boolean; formatted: boolean; text: string; finalWords: number; words: number }[] = [];
 
 async function run(pcm: Int16Array, q: Record<string, string>): Promise<TurnEv[]> {
   const rr = await fetch("https://token.assemblyai.com/v1/token", {
@@ -142,6 +144,9 @@ async function run(pcm: Int16Array, q: Record<string, string>): Promise<TurnEv[]
     const now = performance.now() - t0;
     if (m.type === "Error") console.error("  error", m.error_code, m.error);
     if (m.type !== "Turn") return;
+    const ws_ = (m.words ?? []) as { word_is_final?: boolean }[];
+    rawTurns.push({ atMs: Math.round(now), order: m.turn_order, eot: !!m.end_of_turn, formatted: !!m.turn_is_formatted,
+      text: (m.transcript ?? "").trim(), finalWords: ws_.filter((w) => w.word_is_final).length, words: ws_.length });
     if (!m.end_of_turn) {
       if ((m.transcript ?? "").trim()) { partials++; firstPartial ??= now; }
       return;
@@ -210,4 +215,9 @@ if (import.meta.main) {
   };
   console.error(JSON.stringify(summary));
   Deno.writeTextFileSync(out, JSON.stringify({ summary, rows }, null, 2));
+  if (opt("--dump")) {
+    const spans = segs.map((s) => ({ file: s.file.split("/").slice(-2).join("/"), startMs: Math.round(s.start / SR * 1000),
+      endMs: Math.round(s.end / SR * 1000), pause: s.pauseMs }));
+    Deno.writeTextFileSync(opt("--dump")!, JSON.stringify({ spans, turns: rawTurns }, null, 1));
+  }
 }

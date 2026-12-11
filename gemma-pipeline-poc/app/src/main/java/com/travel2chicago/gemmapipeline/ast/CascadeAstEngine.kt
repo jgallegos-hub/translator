@@ -1,6 +1,8 @@
 package com.travel2chicago.gemmapipeline.ast
 
 import android.util.Log
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import com.travel2chicago.gemmapipeline.asr.AsrLine
 import com.travel2chicago.gemmapipeline.asr.MoonshineAsr
 import com.travel2chicago.gemmapipeline.mt.TextTranslator
@@ -46,7 +48,57 @@ class CascadeAstEngine(
     private val speakerShadow: () -> com.travel2chicago.gemmapipeline.gate.SpeakerShadow? = { null },
     /** Cloud realtime ASR (2026-12-08): its final turn for the chunk replaces Moonshine; none -> Moonshine. */
     private val cloudAsr: () -> com.travel2chicago.gemmapipeline.asr.CloudStreamingAsr? = { null },
+    /** Live text (2026-12-10, step 2b): the server voice, used directly for pieces sent while Abraham is still
+     *  speaking (rule B, [LiveSegmenter]); null = off. A failed piece is simply left for the final turn. */
+    private val liveTranslator: TextTranslator? = null,
+    /** See [LiveSegmenter.maxRunWords]. */
+    liveRunWords: Int = 8,
 ) : GemmaAstEngine {
+
+    private val liveScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    /** One request at a time to the voice: live pieces and final turns must be spoken in order, never mixed. */
+    private val speakLock = kotlinx.coroutines.sync.Mutex()
+    private val segmenter = LiveSegmenter(liveRunWords)
+    @Volatile private var liveJob: kotlinx.coroutines.Job? = null
+    private val liveAsr = if (liveTranslator != null) cloudAsr() else null
+
+    private val partialListener: (Int, String, () -> ShortArray) -> Unit = ::onPartial
+
+    init {
+        liveAsr?.onPartial = partialListener
+        if (liveAsr != null) Log.i(TAG, "LIVE text on (rule B, long-run=$liveRunWords words, voice=${liveTranslator?.name})")
+    }
+
+    private fun onPartial(turnOrder: Int, text: String, audio: () -> ShortArray) {
+        val live = liveTranslator ?: return
+        val cand = synchronized(segmenter) { segmenter.onPartial(turnOrder, text) }
+        // Timing only (partials are not speaker-checked yet: no words in the log). Marks: word index + punct.
+        val ws = text.split(Regex("\\s+"))
+        val marks = ws.withIndex().filter { it.value.lastOrNull() in setOf(',', '.', '?', '!') }
+            .joinToString(" ") { "${it.index + 1}${it.value.last()}" }
+        Log.i(TAG, "LIVE partial turn=$turnOrder words=${ws.size} marks=[$marks] cand=${cand?.let { LiveSegmenter.norm(it.piece).split(' ').size } ?: 0}")
+        if (cand == null) return
+        if (liveJob?.isActive == true) return // a piece is being checked/sent; the next partial offers it again
+        liveJob = liveScope.launch {
+            val t0 = System.nanoTime()
+            val samples = audio()
+            val durMs = samples.size * 1000L / 16_000
+            val shadow = speakerShadow()
+            val v = if (durMs >= 1_500) shadow?.observe(samples, isTtsActive(durMs)) else null
+            if (shadow == null || !shadow.enforce || v == null || v.wouldBlock) {
+                Log.i(TAG, "LIVE hold turn=$turnOrder sim=${v?.similarity?.let { "%.2f".format(it) }} durMs=$durMs (voice not verified) — left for the final")
+                return@launch
+            }
+            if (!synchronized(segmenter) { segmenter.commit(cand) }) return@launch
+            Log.i(TAG, "LIVE send turn=$turnOrder sim=${"%.2f".format(v.similarity)} checkMs=${(System.nanoTime() - t0) / 1_000_000} es='${cand.piece}'")
+            speakLock.withLock {
+                val (en, first) = runCatching {
+                    kotlinx.coroutines.withContext(com.travel2chicago.gemmapipeline.gate.SpeakerVerified()) { live.translate(cand.piece) {} }
+                }.getOrElse { Log.w(TAG, "LIVE piece failed (${it.message}) — already marked sent"); "" to -1L }
+                Log.i(TAG, "LIVE spoken turn=$turnOrder firstAudioMs=$first totalMs=${(System.nanoTime() - t0) / 1_000_000} en='$en'")
+            }
+        }
+    }
 
     override val isLoaded: Boolean = true
     override val backendUsed: String =
@@ -100,6 +152,11 @@ class CascadeAstEngine(
         val verified = enforce && verdict != null
         val verifiedVoice = verified && cloud != null
         val gate = when {
+            // 2026-12-11 live round 1: the line gate was tuned for Moonshine, which turned Eric's echo into text.
+            // AssemblyAI (voice focus near-field) returned 0 words for every echo-only chunk, while the gate
+            // dropped 3 real quiet phrases (rms 1290-1461). Cloud text + verified voice: keep it (the router's
+            // chunk gate of 800 still applies). The Moonshine fallback keeps the gates below.
+            verified && ct != null -> 0.0
             !ttsActive -> lineRmsThreshold
             // 2026-12-08 round asr2: with the earbuds mic and the voice on the phone speaker, the strict gates
             // (tuned for Moonshine + JBL echo) dropped two real phrases (rms 2981 / 2658 < 3000) that the
@@ -112,7 +169,7 @@ class CascadeAstEngine(
         for (l in lines - kept.toSet()) {
             Log.i(TAG, "CASCADE drop echo-residue line rms=${"%.0f".format(l.rms)} gate=${"%.0f".format(gate)} ttsActive=$ttsActive text='${l.text}'")
         }
-        val spanish = collapseDuplicatedSentence(
+        var spanish = collapseDuplicatedSentence(
             kept.joinToString(" ") { it.text }.trim(),
             samples.size * 1000L / 16_000,
         )
@@ -123,6 +180,20 @@ class CascadeAstEngine(
             chunkDump()?.record(wavBytes, chunkMs, ttsActive, gate, lineInfo, "", "",
                 if (lines.isEmpty()) "no_speech" else "below_gate", verdict?.similarity, ChunkDump.Timing(asrMs))
             return@coroutineScope AstResult("", asrMs, backendUsed)
+        }
+        if (liveAsr != null && ct != null) {
+            liveJob?.join() // a piece of this turn may still be checking: it must count as sent (or not) first
+            val sent = synchronized(segmenter) { segmenter.committedFor(ct.turnOrder) }
+            if (sent.isNotEmpty()) {
+                val (rest, mismatch) = LiveSegmenter.remainder(spanish, sent)
+                Log.i(TAG, "LIVE final turn=${ct.turnOrder} sentWords=${sent.split(WHITESPACE).size} mismatch=$mismatch rest='$rest'")
+                if (rest.isBlank()) {
+                    chunkDump()?.record(wavBytes, chunkMs, ttsActive, gate, lineInfo, spanish, "", "live_only",
+                        verdict?.similarity, ChunkDump.Timing(asrMs))
+                    return@coroutineScope AstResult("", asrMs, backendUsed)
+                }
+                spanish = rest
+            }
         }
         val words = spanish.split(WHITESPACE).size
         val mt = if (longTranslator != null && words >= longPhraseWords) longTranslator else translator
@@ -138,13 +209,13 @@ class CascadeAstEngine(
             mtFirstMs = first
             if (english.isNotEmpty()) onToken(english)
         } else {
-            val (raw, first) = kotlinx.coroutines.withContext(emotionSink) {
+            val (raw, first) = speakLock.withLock { kotlinx.coroutines.withContext(emotionSink) {
                 if (verified) {
                     kotlinx.coroutines.withContext(com.travel2chicago.gemmapipeline.gate.SpeakerVerified()) { mt.translate(spanish, onToken) }
                 } else {
                     mt.translate(spanish, onToken)
                 }
-            }
+            } }
             english = raw
             mtFirstMs = first
             if (english.isNotEmpty() && english.last() !in TERMINATORS) { onToken("."); english += "." }
@@ -209,7 +280,11 @@ class CascadeAstEngine(
     }
 
     /** ASR and translator are owned by the ViewModel (reused across router restarts). */
-    override fun close() = Unit
+    override fun close() {
+        // A newer engine (router restart) may already have registered its own listener: only remove ours.
+        liveAsr?.let { if (it.onPartial === partialListener) it.onPartial = null }
+        liveScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+    }
 
     private fun pcmFromWav(wav: ByteArray): ShortArray {
         // WavBuilder writes a canonical 44-byte header; find "data" to be safe.

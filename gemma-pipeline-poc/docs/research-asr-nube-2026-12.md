@@ -149,3 +149,25 @@ Si el paso 2 sale mal, regresar a esto:
 - **Relay:** Fly v19, imagen `registry.fly.io/traductor-t2c:deployment-01M9BPZ18HB5JKHG9Y2WJ2F598`. Regresar: `fly deploy -a traductor-t2c --image <imagen>`.
 - Configuración en el teléfono: `le_mode.txt` = 2, sin `asr_mode.txt` (nube activa).
 
+
+## Paso 2: traducción conforme se habla (11-dic, rondas en vivo 1–7)
+
+**Cómo funciona.** Los parciales de AssemblyAI (~1 por segundo, ya con signos) pasan por `LiveSegmenter`: se manda un pedazo a Haiku+Eric en cuanto hay un `. ? !`, una coma con ≥4 palabras antes, o (frases largas) 8 palabras sin signo, cortando donde el pedazo no termine en palabra funcional ("que", "en", "una"…). Siempre quedan ≥2 palabras después del corte (pueden cambiar) y el pedazo tiene ≥3. Al cerrar el turno se traduce sólo lo que falta: lo ya enviado se busca en el texto final por alineación de palabras, así una palabra corregida no se repite y las que la nube recuperó al principio no se pierden. El voz-filtro revisa cada pedazo antes de mandarlo.
+
+**Resultados por ronda:**
+- R1–R2: 0 pedazos equivocados, pero llegaban tarde (se esperaba a dos parciales iguales). R1 también mostró que el filtro de línea (1800) tiraba frases dichas en voz baja: con texto de la nube y voz verificada ya no aplica.
+- R3: cortes de turno automáticos de AssemblyAI (modo balanced). Mediana más rápida que la pausa de 500 ms (0.36 vs 0.44 s), pero 6 de 28 tardaron 1.1–2.5 s y seguía cortando a media frase. **Se regresó a la pausa de 500 ms** (`turn_mode.txt` = manual).
+- R4: la nube quitó una coma ya enviada y se bloquearon los pedazos del resto del turno. Arreglo: comparar por palabras, no por texto exacto.
+- R5: cortas bien; en largas Eric arrancaba 3.6–7.6 s después (10.7 s sin comas).
+- R6: corte por largo (sim. con el banco: 63 % de palabras adelantadas vs 47 %, primer pedazo 2.4 s vs 3.1 s) y relay v20 (pedazo sin `. ? !` → inglés termina en coma, tono abierto). Fallo: palabras recuperadas por la nube al inicio se perdían y se repetía el pedazo → arreglo por alineación + relay v21 (punto si el español termina en punto).
+- R7: ninguna palabra perdida ni repetida por la app; Eric arranca ~3.5–4.5 s en frases largas. Quedan detalles de Haiku: pone punto en 4 pedazos que seguían, una vez completó "el día" como "today" (y luego "de hoy" → "today" otra vez), una omisión.
+
+**¿Quitar los signos de la nube?** No: este modelo manda todos los parciales ya formateados (104/104), no cuesta latencia. Simulado sin signos: los pedazos terminan en pausa natural 2 de 14 veces (vs 12 de 20 con signos) y mezclan oraciones. Haiku también los usa (preguntas, cerrar o no la frase).
+
+**Interruptores (sin reinstalar, en la carpeta de la app):** `live_mode.txt` = `off` (sin texto en vivo) o `puntuacion` (sin corte por largo); `turn_mode.txt` = `manual` (pausa 500 ms) o `balanced` (cortes de AssemblyAI).
+
+### Versión estable de respaldo (11-dic, después de R7)
+
+- **Código:** etiqueta git `asr-nube-paso2-estable-2026-12-11`.
+- **APK:** el instalado en R7 (sha256 `49a0e4d6…`), respaldado como `tools/logs/respaldos/app-texto-en-vivo-v6-2026-12-11.apk`.
+- **Relay:** Fly v21, imagen `registry.fly.io/traductor-t2c:deployment-01M9KGZFREN01CHBWE9T2Z34C7`.

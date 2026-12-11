@@ -61,6 +61,16 @@ class AudioChunker(
 
     val isCollecting: Boolean get() = collecting
 
+    /**
+     * End-of-utterance silence in frames, overriding [ChunkerConfig.silenceEndMs] (2026-12-11, step 2a): when the
+     * cloud ASR decides where a turn ends, the VAD silence is only a long fallback. null = the config value.
+     */
+    @Volatile private var silenceEndOverrideFrames: Int? = null
+
+    fun setSilenceEndMs(ms: Int?) {
+        silenceEndOverrideFrames = ms?.let { (it.toLong() * format.sampleRate / 1000 / format.blockSize).toInt().coerceAtLeast(1) }
+    }
+
     /** The running chunk's frames so far (pre-roll included); for streaming ASR at speech onset. */
     fun collectedFrames(): List<ShortArray> = chunkFrames.toList()
 
@@ -118,7 +128,7 @@ class AudioChunker(
             chunkSampleCount >= maxChunkSamples ->
                 if (config.smartCut) emitAtLastPause() else emit()
             vadState == VadState.SILENCE &&
-                silenceCount >= silenceEndFrames &&
+                silenceCount >= (silenceEndOverrideFrames ?: silenceEndFrames) &&
                 chunkSampleCount >= minChunkSamples -> emit()
             else -> null
         }

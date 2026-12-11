@@ -218,6 +218,9 @@ class TtsAudioPlayer(
         }
     }
 
+    /** Voice pinned to the phone's built-in speaker (LE Audio earbuds): the JBL wake tones are not needed there. */
+    private fun onPhoneSpeaker() = preferredOutput?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+
     fun setKeepAlive(enabled: Boolean) {
         keepAliveEnabled = enabled
         Log.i(TAG, "BT keep-alive → $enabled")
@@ -348,7 +351,9 @@ class TtsAudioPlayer(
         val standalone = utteranceDepth.get() == 0
         if (standalone) ttsPlaying.set(true)
         // Screen off and nothing written for a while: the Bluetooth link may be asleep (no dither stream then).
-        if (!screenOn && (System.nanoTime() - lastWriteNs) / 1_000_000 > WAKE_LEAD_IN_AFTER_IDLE_MS) {
+        // 2026-12-11: not on the phone's own speaker (earbuds + LE Audio): it plays this 20 Hz as an audible buzz
+        // and there is no Bluetooth speaker link to wake.
+        if (!screenOn && !onPhoneSpeaker() && (System.nanoTime() - lastWriteNs) / 1_000_000 > WAKE_LEAD_IN_AFTER_IDLE_MS) {
             Log.i(TAG, "screen off: ${WAKE_LEAD_IN_MS} ms wake lead-in before speech")
             if (!writeWatched(t, wakeLeadIn, speech = false)) return@withLock
         }
@@ -521,7 +526,7 @@ class TtsAudioPlayer(
                     val stalled = !screenOn && (nowNs - lastHeadMoveNs) > 300_000_000L
                     if (framesWritten - played < maxQueued || stalled) {
                         val sinceSpeechMs = (System.nanoTime() - maxOf(lastPlaybackEndNs, lastWakeNs)) / 1_000_000
-                        if (toneIndex >= toneTotal && speakerWakeEnabled && !ttsPlaying.get() && sinceSpeechMs > speakerWakeEveryMs) {
+                        if (toneIndex >= toneTotal && speakerWakeEnabled && !onPhoneSpeaker() && !ttsPlaying.get() && sinceSpeechMs > speakerWakeEveryMs) {
                             toneIndex = 0
                             Log.i(TAG, "speaker keep-awake: ${SPEAKER_WAKE_MS} ms of ${SPEAKER_WAKE_HZ} Hz after ${sinceSpeechMs / 1000} s quiet")
                             onEvent?.invoke("speaker_wake", "after ${sinceSpeechMs / 1000} s quiet")

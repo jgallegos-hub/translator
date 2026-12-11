@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 private const val TAG = "CloudAsr"
 
 /** One chunk's cloud transcript. [words] are (startMs, endMs) relative to the chunk's first sample. */
-data class CloudTranscript(val text: String, val words: List<Pair<Long, Long>>, val waitMs: Long)
+data class CloudTranscript(val text: String, val words: List<Pair<Long, Long>>, val waitMs: Long, val turnOrder: Int = -1)
 
 /**
  * AssemblyAI realtime ASR (2026-12-08 experiment; bench: WER 5.3 % vs Moonshine 14.6 % on F0, field 36/40 vs 28/40).
@@ -40,7 +40,17 @@ class CloudStreamingAsr(
     private val placeProvider: () -> String,
     private val idleCloseMs: Long = 15_000,
     private val sampleRate: Int = 16_000,
+    /**
+     * AssemblyAI turn detection (2026-12-11, step 2a): "manual" = the VAD cuts every chunk (500 ms silence) and
+     * sends ForceEndpoint; "balanced" (or another mode) = AssemblyAI ends the turn where the idea ends and the
+     * pipeline cuts the chunk there ([takeTurnEnd]); the VAD silence is only a long fallback.
+     * Bench (14 field phrases, 7 with a 700 ms mid pause): balanced split 1/7 vs 7/7 for the VAD, p50 ~480 ms.
+     */
+    val turnMode: String = "manual",
 ) : AutoCloseable {
+
+    /** True when AssemblyAI decides where turns end (not "manual"). */
+    val autoTurns: Boolean get() = turnMode != "manual"
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
@@ -61,6 +71,23 @@ class CloudStreamingAsr(
         var samplesSent = 0L
         val pending = ArrayDeque<Pending>()
         var lastTurnOrder = -1
+        /** Turns AssemblyAI ended on its own (auto mode) before the pipeline cut their chunk: (message, arrival). */
+        val early = ArrayDeque<Pair<JSONObject, Long>>()
+    }
+
+    /** Set when an auto turn end arrives; the pipeline polls it each frame and cuts the running chunk. */
+    private val turnEndFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The pipeline's poll: true once per auto turn end (then it cuts the chunk or calls [dropEarlyTurns]). */
+    fun takeTurnEnd(): Boolean = turnEndFlag.getAndSet(false)
+
+    /** No chunk to cut (the chunker was not collecting): forget those turns so no later chunk gets their text. */
+    fun dropEarlyTurns() {
+        synchronized(lock) {
+            val s = session ?: return
+            if (s.early.isNotEmpty()) Log.i(TAG, "dropped ${s.early.size} auto turn(s) with no chunk")
+            s.early.clear()
+        }
     }
 
     private val lock = Any()
@@ -74,6 +101,28 @@ class CloudStreamingAsr(
     // Prefetched token (single use) + keyterms.
     private data class Token(val token: String, val keyterms: List<String>, val atMs: Long)
     @Volatile private var prefetched: Token? = null
+
+    /**
+     * Live text (2026-12-10, step 2b): called with each partial transcript of the turn still open (no endpoint
+     * sent yet), its AssemblyAI turn order, and a snapshot of the turn's audio so far. Runs on the socket thread.
+     */
+    @Volatile var onPartial: ((turnOrder: Int, text: String, audio: () -> ShortArray) -> Unit)? = null
+
+    /** Audio of the chunk being collected (speech since onset), for the speaker check of live segments. */
+    private val turnAudio = ArrayList<ShortArray>()
+    private var turnAudioSamples = 0
+
+    private fun turnAudioSnapshot(): ShortArray = synchronized(lock) {
+        val out = ShortArray(turnAudioSamples)
+        var o = 0
+        for (f in turnAudio) { System.arraycopy(f, 0, out, o, f.size); o += f.size }
+        out
+    }
+
+    private fun keepTurnAudio(f: ShortArray) {
+        if (turnAudioSamples > sampleRate * 15) return // 15 s is plenty for a voice check
+        turnAudio += f; turnAudioSamples += f.size
+    }
 
     /** Dev switch / diagnostics. */
     @Volatile var enabled: Boolean = true
@@ -89,6 +138,8 @@ class CloudStreamingAsr(
         val now = System.nanoTime()
         synchronized(lock) {
             if (collecting) lastSpeechNs = now
+            if (speechStart) { turnAudio.clear(); turnAudioSamples = 0; for (f in preRoll ?: listOf(frame)) keepTurnAudio(f) }
+            else if (collecting) keepTurnAudio(frame)
             var s = session
             if (s == null) {
                 if (!speechStart || !isUsable) return
@@ -107,13 +158,24 @@ class CloudStreamingAsr(
     /** The chunker emitted a chunk (all its frames were already passed to [onFrame]). */
     fun endpoint(samples: ShortArray) {
         synchronized(lock) {
+            turnAudio.clear(); turnAudioSamples = 0
             val s = session ?: return
             // Chunks the router drops (low RMS) are never awaited: forget their finished turns.
             val stale = System.nanoTime() - 30_000_000_000L
             byKey.values.removeAll { it.result.isCompleted && it.sentAtNs < stale }
             val p = Pending(keyOf(samples), s.samplesSent - samples.size, System.nanoTime())
-            s.pending.addLast(p)
             byKey[p.key] = p
+            // Auto mode: AssemblyAI already ended this turn (that is why the chunk was cut). Stale ones (>10 s)
+            // cannot be this chunk's.
+            while (s.early.isNotEmpty() && (System.nanoTime() - s.early.first().second) > 10_000_000_000L) {
+                Log.w(TAG, "stale auto turn dropped"); s.early.removeFirst()
+            }
+            val e = s.early.removeFirstOrNull()
+            if (e != null) {
+                complete(s, p, e.first, "auto age=${(System.nanoTime() - e.second) / 1_000_000}ms")
+                return
+            }
+            s.pending.addLast(p)
             sendText(s, """{"type":"ForceEndpoint"}""")
         }
     }
@@ -153,7 +215,7 @@ class CloudStreamingAsr(
             "speech_model" to "assemblyai-stt-3-7-realtime-agent",
             "sample_rate" to sampleRate.toString(),
             "encoding" to "pcm_s16le",
-            "mode" to "manual",
+            "mode" to turnMode,
             "voice_focus" to "near-field",
             "language_codes" to """["es"]""",
             "token" to tok.token,
@@ -177,7 +239,7 @@ class CloudStreamingAsr(
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val m = runCatching { JSONObject(text) }.getOrNull() ?: return
                 when (m.optString("type")) {
-                    "Turn" -> if (m.optBoolean("end_of_turn")) onFinalTurn(s, m)
+                    "Turn" -> if (m.optBoolean("end_of_turn")) onFinalTurn(s, m) else onPartialTurn(s, m)
                     "Error" -> synchronized(lock) { failSession(s, "error ${m.optInt("error_code")} ${m.optString("error")}") }
                     "Begin" -> Log.i(TAG, "session #${s.id} begin")
                 }
@@ -194,12 +256,42 @@ class CloudStreamingAsr(
         synchronized(lock) { if (session === s) s.ws = ws else ws.cancel() }
     }
 
+    /** AssemblyAI numbers turns per session; this id is unique across sessions. */
+    private fun turnId(s: Session, order: Int) = s.id * 100_000 + order
+
+    private fun onPartialTurn(s: Session, m: JSONObject) {
+        val cb = onPartial ?: return
+        val text = m.optString("transcript").trim()
+        if (text.isEmpty()) return
+        // Only while the turn is still open: after ForceEndpoint its text belongs to the final.
+        val open = synchronized(lock) { session === s && s.pending.isEmpty() }
+        if (open) runCatching { cb(turnId(s, m.optInt("turn_order", -1)), text, ::turnAudioSnapshot) }
+            .onFailure { Log.w(TAG, "onPartial failed: ${it.message}") }
+    }
+
     private fun onFinalTurn(s: Session, m: JSONObject) {
         synchronized(lock) {
             val order = m.optInt("turn_order", -1)
             if (order >= 0 && order <= s.lastTurnOrder) return // e.g. a formatted copy of a turn already used
             s.lastTurnOrder = order
-            val p = s.pending.removeFirstOrNull() ?: return
+            val p = s.pending.removeFirstOrNull()
+            if (p == null) {
+                // Auto mode: the turn ended before the chunker cut. Empty turns (echo, noise) must not cut a chunk.
+                if (autoTurns && m.optString("transcript").isNotBlank()) {
+                    s.early.addLast(m to System.nanoTime())
+                    turnEndFlag.set(true)
+                    Log.i(TAG, "turn #$order auto end (words=${m.optJSONArray("words")?.length() ?: -1}) -> cut chunk")
+                }
+                return
+            }
+            complete(s, p, m, "wait=${(System.nanoTime() - p.sentAtNs) / 1_000_000}ms")
+        }
+    }
+
+    /** Completes [p] with final turn [m]; word times relative to the chunk's first sample. Lock held. */
+    private fun complete(s: Session, p: Pending, m: JSONObject, how: String) {
+        run {
+            val order = m.optInt("turn_order", -1)
             val base = p.chunkStartSample * 1000 / sampleRate
             val words = ArrayList<Pair<Long, Long>>()
             m.optJSONArray("words")?.let { arr ->
@@ -210,9 +302,9 @@ class CloudStreamingAsr(
             }
             val waitMs = (System.nanoTime() - p.sentAtNs) / 1_000_000
             val arr = m.optJSONArray("words")
-            Log.i(TAG, "turn #$order wait=${waitMs}ms chunkStartMs=$base words=${arr?.length() ?: -1}" +
+            Log.i(TAG, "turn #$order $how chunkStartMs=$base words=${arr?.length() ?: -1}" +
                 (arr?.takeIf { it.length() > 0 }?.let { " first=${it.getJSONObject(0).optLong("start")} last=${it.getJSONObject(it.length() - 1).optLong("end")}" } ?: ""))
-            p.result.complete(CloudTranscript(m.optString("transcript").trim(), words, waitMs))
+            p.result.complete(CloudTranscript(m.optString("transcript").trim(), words, waitMs, turnId(s, order)))
         }
     }
 
@@ -238,6 +330,7 @@ class CloudStreamingAsr(
         s.ws?.let { ws -> if (s.open) { ws.send("""{"type":"Terminate"}"""); ws.close(1000, why) } else ws.cancel() }
         for (p in s.pending) p.result.complete(null)
         s.pending.clear()
+        s.early.clear()
         s.backlog.clear()
     }
 

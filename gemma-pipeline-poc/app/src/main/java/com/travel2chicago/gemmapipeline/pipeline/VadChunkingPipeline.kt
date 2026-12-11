@@ -21,6 +21,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "VadChunkingPipeline"
+/** Auto turns: AssemblyAI (balanced) ends a turn after at most ~1.3 s of silence; the VAD cut only if it did not. */
+private const val AUTO_TURN_FALLBACK_SILENCE_MS = 2_500
 
 /**
  * Orchestrator: subscribes to [AudioEvent.AudioData] on [bus], re-frames the
@@ -389,6 +391,19 @@ class VadChunkingPipeline(
                 bus.emit(transition)
             }
 
+            // Step 2a (2026-12-11): AssemblyAI ends turns where the idea ends; cut the running chunk there. The
+            // VAD silence becomes a long fallback while the cloud is usable (Moonshine fallback keeps 500 ms).
+            cloudAsr?.let { cloud ->
+                val auto = cloud.autoTurns && cloud.isUsable
+                currentChunker.setSilenceEndMs(if (auto) AUTO_TURN_FALLBACK_SILENCE_MS else null)
+                if (cloud.takeTurnEnd()) {
+                    val cut = if (currentChunker.isCollecting) currentChunker.flush() else null
+                    if (cut != null) {
+                        Log.i(TAG, "cloud end of turn -> chunk ${cut.durationMs} ms")
+                        emitChunk(cut)
+                    } else cloud.dropEarlyTurns()
+                }
+            }
             val wasCollecting = currentChunker.isCollecting
             val chunk = currentChunker.feed(
                 frame, currentProcessor.state,

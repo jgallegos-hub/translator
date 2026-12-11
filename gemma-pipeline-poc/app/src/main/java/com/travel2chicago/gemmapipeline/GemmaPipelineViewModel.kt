@@ -653,6 +653,17 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
             actualSr = 16_000
             chunkDump?.event("input", "${_state.value.selectedInput?.displayName} le=[$leRoute] rec=[$rec]")
         } else {
+            // 2026-12-11: after a reconnect the earbuds can come back with Android's per-device "LE Audio" switch
+            // off; they then show up as a classic SCO mic. The app cannot turn it on, so tell Abraham.
+            val inInfo = _state.value.selectedInput?.info
+            if (inInfo?.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                val msg = "LE Audio apagado en los audífonos: actívalo en Ajustes > Bluetooth > audífonos > LE Audio"
+                log("[WARN] $msg")
+                chunkDump?.event("le_audio_off", "input_type=SCO")
+                viewModelScope.launch(Dispatchers.Main) {
+                    android.widget.Toast.makeText(getApplication(), msg, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
             if (!captureManager.start(deviceId, aecEnabled = astConfig.aecEnabled)) {
                 log("[ERROR] captureManager.start failed")
                 return
@@ -1238,6 +1249,8 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
                 chunkDump = { chunkDump },
                 speakerShadow = { speakerShadow },
                 cloudAsr = { cloudAsr },
+                liveTranslator = liveVoice(),
+                liveRunWords = liveRunWords,
             )
             cfg = astConfig.copy(useOfficialAstPrompt = false, skipNonSpanish = false, eagerSentenceEmit = true)
         } else {
@@ -1255,6 +1268,23 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
      * Cascade A/B selector. Loads Moonshine (and ML Kit's es->en model, a
      * one-time ~30 MB download) on first use, then rebuilds the router.
      */
+    /** Live text (step 2b, 2026-12-10): the server voice when the cloud ASR is on, unless
+     *  `<externalFiles>/live_mode.txt` says "off" (read when the router is built, i.e. at Start). */
+    private var liveRunWords = 8
+
+    private fun liveVoice(): com.travel2chicago.gemmapipeline.mt.TextTranslator? {
+        if (cloudAsr == null || astConfig.translationEngine != com.travel2chicago.gemmapipeline.ast.TranslationEngine.SERVER_VOICE) return null
+        // live_mode.txt: "off" = no live text; "puntuacion" = cut only at punctuation; else also long phrases (8 words).
+        val mode = runCatching {
+            File(getApplication<Application>().getExternalFilesDir(null), "live_mode.txt").readText().trim().lowercase()
+        }.getOrDefault("")
+        val off = mode == "off"
+        liveRunWords = if (mode == "puntuacion") 0 else 8
+        log("Live text: ${if (off) "OFF (live_mode.txt)" else "ON (rule B, long-run=$liveRunWords)"}")
+        chunkDump?.event("live", if (off) "off" else "on run=$liveRunWords")
+        return if (off) null else serverVoice
+    }
+
     /** Cloud realtime ASR (AssemblyAI via the relay's /asr-token, 2026-12-08 experiment). */
     @Volatile private var cloudAsr: com.travel2chicago.gemmapipeline.asr.CloudStreamingAsr? = null
 
@@ -1273,16 +1303,22 @@ class GemmaPipelineViewModel(app: Application) : AndroidViewModel(app) {
             chunkDump?.event("asr", "moonshine")
             return null
         }
-        cloudAsr?.let { return it }
+        // Step 2a (2026-12-11): AssemblyAI decides where turns end ("balanced"); turn_mode.txt = "manual" goes back
+        // to the VAD 500 ms cut. Read at Start.
+        val turnMode = runCatching {
+            File(getApplication<Application>().getExternalFilesDir(null), "turn_mode.txt").readText().trim().lowercase()
+        }.getOrNull()?.takeIf { it in setOf("manual", "balanced", "min_latency", "max_accuracy") } ?: "balanced"
+        cloudAsr?.let { if (it.turnMode == turnMode) return it else { it.close(); cloudAsr = null } }
         return runCatching {
             val json = org.json.JSONObject(File(com.travel2chicago.gemmapipeline.mt.ServerVoiceTranslator.CONFIG_PATH).readText())
             com.travel2chicago.gemmapipeline.asr.CloudStreamingAsr(
                 json.getString("url").trimEnd('/'), json.getString("token"), placeProvider = { _state.value.place },
+                turnMode = turnMode,
             ).also {
                 it.warmUp()
                 cloudAsr = it
-                log("ASR: AssemblyAI cloud (Moonshine fallback)")
-                chunkDump?.event("asr", "cloud")
+                log("ASR: AssemblyAI cloud (Moonshine fallback), turns=$turnMode")
+                chunkDump?.event("asr", "cloud turns=$turnMode")
             }
         }.onFailure { log("[WARN] cloud ASR unavailable (${it.message}) — Moonshine") }.getOrNull()
     }
