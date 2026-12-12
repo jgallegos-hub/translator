@@ -26,6 +26,11 @@ Plan (en enero, fuera de una ronda en vivo):
 
 Esperado: +20–30 ms por ida y vuelta (estimado, sin medir), poco frente a Haiku + voz. Los secretos de Fly son de la app, no de la región, así que se mudan solos. Mientras ORD siga abierto se puede regresar.
 
+Parte 2 (misma sesión de enero): **plan B de proveedor, probado de verdad**. Preocupación de Abraham: que un proveedor cierre o cambie las reglas de un momento a otro.
+- Escribir en `backend/README.md` una guía corta "Levantar el relay en otro proveedor": el contenedor (`backend/Dockerfile`) es estándar y no usa nada propio de Fly; lo propio de Fly son los secretos (lista de nombres de variables, nunca los valores) y `fly.toml`. Incluir cómo apuntar la app al nuevo servidor: cambiar la URL en `server.json` del teléfono (`/sdcard/Download/translator/server.json`, vía adb), sin recompilar el APK.
+- Probarla una vez en un segundo proveedor (p. ej. Google Cloud Run o Render, con plan gratis): levantar el contenedor, pasar el `/speak` de prueba y una ronda corta en vivo apuntando la app ahí; después apagarlo. Pedir confirmación a Abraham antes de crear la cuenta/proyecto; él carga los secretos.
+- Anotar en la guía también los planes B ya existentes para los servicios de los que dependemos más (AssemblyAI → Moonshine/Soniox, ElevenLabs → Kokoro local, Haiku → otro modelo de Claude) y qué tan probado está cada uno.
+
 ## Tarea anterior: Cierre de sesión (Oct 1, 2026) — solo documentación
 
 No tocar código. Solo actualizar documentación y hacer commit + push.
