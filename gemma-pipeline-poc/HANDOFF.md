@@ -14,6 +14,18 @@ Ronda en vivo 9 (Abraham maneja la app, Claude captura logcat a `tools/logs/live
 - Si una no sale, Abraham dice "esa no salió" en la siguiente frase.
 - Analizar: similitud de voz con y sin Eric, umbral que deja pasar su voz y tira el eco, por qué la nube a veces devuelve 0 palabras, si el eco de Eric llega como palabras. Propuesta pendiente: umbral ~0.33 sólo con Eric sonando y ≥2 palabras de la nube.
 
+## Pendiente para enero 2027: mover el relay de Chicago (ord) a Ashburn (iad)
+
+Fly.io cierra la región Chicago (ORD) en 2027 (aviso por correo del 10-dic-2026). La única app afectada es `traductor-t2c`; si no hacemos nada, Fly la mueve sola a IAD entre el 1-feb y fines de marzo de 2027. No usamos Managed Postgres, así que podemos moverla nosotros antes del **1-feb-2027**. Guía: fly.io/region-consolidation.
+
+Plan (en enero, fuera de una ronda en vivo):
+1. Medir latencia actual en `ord`: la prueba rápida de `/speak` (curl) unas 10 veces y anotar tiempos.
+2. Agregar una máquina en `iad` (`fly scale count 1 --region iad -a traductor-t2c` o `fly machine clone … --region iad`), comprobar el health check y repetir la misma medición.
+3. Si va bien: apagar/destruir la máquina de `ord` y cambiar `primary_region = "iad"` en `backend/fly.toml`; hacer un deploy para confirmar que sale en `iad`.
+4. Ronda corta en vivo para confirmar que Eric sigue sonando igual. Documentar en `PROGRESS.md` la latencia antes/después.
+
+Esperado: +20–30 ms por ida y vuelta (estimado, sin medir), poco frente a Haiku + voz. Los secretos de Fly son de la app, no de la región, así que se mudan solos. Mientras ORD siga abierto se puede regresar.
+
 ## Tarea anterior: Cierre de sesión (Oct 1, 2026) — solo documentación
 
 No tocar código. Solo actualizar documentación y hacer commit + push.
